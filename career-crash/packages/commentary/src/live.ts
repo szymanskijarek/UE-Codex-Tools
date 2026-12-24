@@ -117,7 +117,9 @@ export class LiveCommentator {
     const arena = this.nm(this.input.arenaId);
     const text = list[idx]!.replace(/\{(\w+)\}/g, (_, k: string) => slots[k] ?? (k === 'arena' ? arena.replace(/^\w/, (c) => c.toUpperCase()) : k))
       // "a office chair" → "an office chair"
-      .replace(/\b([Aa]) ([aeiouAEIOU])/g, '$1n $2');
+      .replace(/\b([Aa]) ([aeiouAEIOU])/g, '$1n $2')
+      // "the referee ..." at the start of a line.
+      .replace(/^[a-z]/, (c) => c.toUpperCase());
     return { tick, text, kind, importance, actors, joke: jokes[idx]! };
   }
 

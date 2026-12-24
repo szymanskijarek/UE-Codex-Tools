@@ -712,6 +712,8 @@ export class BattleRenderer {
     this.drawOverlay();
     for (const d of this.decals) d.g.destroy();
     this.decals = [];
+    // While everyone's still on the list: their bubbles go with them, or they'd hang there for good.
+    this.resetFx();
     for (const s of this.chars.values()) {
       s.root.destroy({ children: true });
       s.ragG?.destroy();
@@ -721,7 +723,6 @@ export class BattleRenderer {
     this.chars.clear();
     for (const s of this.props.values()) s.root.destroy({ children: true });
     this.props.clear();
-    this.resetFx();
   }
 
   private px(x: number, y: number, z = 0): [number, number] {
@@ -3644,7 +3645,9 @@ export class BattleRenderer {
     const r = Math.min(sw, sh - bar * 2) * 0.46;
     const { x, y } = this.lensPos;
     this.lens.clear();
-    this.lens.rect(0, 0, sw, sh).fill({ color: 0x0b0d12, alpha: 0.45 }).circle(x, y, r).cut();
+    // The shade reaches past the stage on every side: a hole that sticks out of its shape isn't cut at all.
+    const m = r * 2 + 4;
+    this.lens.rect(-m, -m, sw + m * 2, sh + m * 2).fill({ color: 0x0b0d12, alpha: 0.45 }).circle(x, y, r).cut();
     this.lens.circle(x, y, r).stroke({ width: 3, color: 0xffffff, alpha: 0.6 });
   }
 

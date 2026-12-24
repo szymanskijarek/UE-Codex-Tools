@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { BattleInput } from '@cc/sim';
 import { ReplayPlayer } from '../replay/player';
 import { BattleRenderer } from '../replay/renderer';
-import type { Moment } from './moment';
+import { spotlight, type Moment } from './moment';
 
 export interface RecapReplay {
   input: BattleInput;
@@ -32,9 +32,14 @@ function MomentStage({ replay: { input, moment, badges } }: { replay: RecapRepla
       renderer.sfx.muted = true;
       const player = new ReplayPlayer(input, { probe: false });
       if (!player.totalTicks) player.totalTicks = moment.to + AFTER;
+      player.seek(moment.to);
+      const { ids, kos } = spotlight(moment, player.world.events, (id) => {
+        const e = player.world.byId.get(id);
+        return e?.kind === 'char' ? e : null;
+      });
       player.seek(Math.max(0, moment.from - BEFORE));
       player.drainEvents();
-      renderer.setReplay(moment.ids, '● WHILE YOU WERE WORKING', moment.kos > 1 ? `${moment.kos} AT ONCE` : '');
+      renderer.setReplay(ids, '● WHILE YOU WERE WORKING', kos > 1 ? `${kos} AT ONCE` : '');
       let last = performance.now();
       const frame = (t: number) => {
         if (!alive) return;

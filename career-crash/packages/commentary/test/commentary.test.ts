@@ -41,7 +41,7 @@ describe('live commentary', () => {
       expect(a).toEqual(b);
       const seconds = out.result.ticks / 20;
       expect(a.length).toBeGreaterThan(seconds / 4);
-      for (const l of a) expect(l.text).not.toMatch(/\{\w+\}/);
+      for (const l of a) expect(l.text).not.toMatch(/\{\w+\}|^[a-z]/);
       expect(a.some((l) => l.importance === 3)).toBe(true);
     }
   });

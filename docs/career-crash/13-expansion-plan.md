@@ -289,12 +289,14 @@ Works in both floors and in career fights. Code: `apps/client/src/watch/`.
 | Captions | `CaptionDesk` (commentary package). A line stays 5 s at least and 8 s at most; bigger news may cut in after 2 s. With nothing to say, the strip shows who's winning. |
 | Three cues | Something for you (doorbell), the big one is starting (fanfare), somebody big went down (three steps and a thud). In the background only these ring, each at most every 20–25 s and never two within 5 s; the fight itself drops to about a third of its volume (`cues.ts`). |
 | Sound only | With the tab hidden a show carries on ten times a second for as long as its sound is on, on timers browsers don't slow (`heart.ts`, `metronome.ts`). Hidden and silent, it rests; the floors catch up when you look. |
-| While you were working | After ten minutes away (tab hidden, or in the corner): three lines and one replay, the moment most people went down at once (`Recap.tsx`, `moment.ts`). The floors tell this hour, career mode this run. |
+| While you were working | After ten minutes away (tab hidden, or in the corner): three lines and one replay, the moment most people went down at once, with the camera on the biggest group (`Recap.tsx`, `moment.ts`). The floors tell this hour, career mode this run. |
 | Keep going | 🔁 in career fights: results collected, 9 s to take them in, next fight. Off until pressed, and off again when the page closes. The ladder waits for you before a boss and after three losses in a row on a stage. |
 | Friendlies | New, not in the plan: while the ladder waits, the team plays "team-building" fights that save nothing, so there's always something on. One question stays in the corner till you answer it. |
 
 Put right on the way: action replays stopped after "Next fight" until the new fight
 passed the point the old one had reached; the speed button could say 2× over a 1×
 fight; muting a floor didn't mute its bells and stings; both floors worked out every
-earlier candle of the hour again at each new one; reloading in the middle of a career
+earlier candle of the hour again at each new one; the spotlight of an action replay
+went dark near the edge of the stage; speech bubbles open during a resize stayed on the
+stage for good; reloading in the middle of a career
 fight showed "No replay selected".

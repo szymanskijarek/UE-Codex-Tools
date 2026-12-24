@@ -6,7 +6,7 @@ import { canKeepGoing, friendlyFight, losingStreak, run, STUCK_AFTER, waitingFor
 import { career, collectResults, draftCharacter, prepareFight, skipIntro, startCareer, type CareerSave } from '../src/career/model';
 import { careerRecap } from '../src/career/recap';
 import { CueDesk } from '../src/watch/cues';
-import { bestMoment } from '../src/watch/moment';
+import { bestMoment, spotlight } from '../src/watch/moment';
 
 const cur = (): CareerSave => career.value!;
 
@@ -101,6 +101,18 @@ describe('while you were working (13 §6)', () => {
     expect(m).toEqual({ from: 500, to: 520, ids: [2, 9, 3], kos: 2 });
     const boom = { ...ko(8, 1), type: 'explosion' } as BattleEvent;
     expect(bestMoment([boom, ko(10, 1), ko(500, 2)], isFighter)!.from).toBe(10);
+  });
+
+  it('the camera goes to the biggest group that went down in one place, not between two', () => {
+    const ko = (t: number, b: number, a: number): BattleEvent => ({ t, type: 'ko', a, b, v: 0, s: '', cause: -1 }) as BattleEvent;
+    const where: Record<number, [number, number]> = { 1: [1000, 1000], 2: [15000, 8000], 3: [16000, 9000], 8: [15500, 8500], 9: [1500, 1000] };
+    const at = (id: number) => (where[id] ? { x: where[id][0], y: where[id][1] } : null);
+    const events = [ko(100, 1, 9), ko(110, 2, 8), ko(120, 3, 9), ko(400, 1, 8)];
+    const m = bestMoment(events, () => true)!;
+    expect(m.kos).toBe(3);
+    expect(spotlight(m, events, at)).toEqual({ ids: [2, 3, 8], kos: 2 });
+    // Nobody to be found: as the moment had it.
+    expect(spotlight(m, events, () => null)).toEqual({ ids: m.ids, kos: 3 });
   });
 
   it('finds one in a real fight', () => {

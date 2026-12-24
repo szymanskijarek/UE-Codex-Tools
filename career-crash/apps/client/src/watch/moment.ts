@@ -37,3 +37,33 @@ export function bestMoment(events: readonly BattleEvent[], isFighter: (id: numbe
   }
   return best;
 }
+
+/** Close enough for one camera (arena units, about a third of an arena). */
+const NEAR = 4500;
+
+/**
+ * Where to point the camera at a moment. People can go down at the same time
+ * at opposite ends of the floor, so this picks the biggest group that went
+ * down close together, and who did it if they're near too. `at`: where
+ * someone is as the moment ends, null for whatever isn't a person.
+ */
+export function spotlight(m: Moment, events: readonly BattleEvent[], at: (id: number) => { x: number; y: number } | null): { ids: number[]; kos: number } {
+  const kos = events.filter((e) => e.type === 'ko' && e.t >= m.from && e.t <= m.to && at(e.b));
+  let best: BattleEvent[] = [];
+  let centre: { x: number; y: number } | null = null;
+  const near = (id: number, c: { x: number; y: number }) => {
+    const p = at(id);
+    return !!p && Math.hypot(p.x - c.x, p.y - c.y) <= NEAR;
+  };
+  for (const e of kos) {
+    const c = at(e.b)!;
+    const group = kos.filter((o) => near(o.b, c));
+    if (group.length > best.length) {
+      best = group;
+      centre = c;
+    }
+  }
+  if (!centre) return { ids: m.ids, kos: m.kos };
+  const c = centre;
+  return { ids: [...new Set([...best.map((e) => e.b), ...best.map((e) => e.a).filter((id) => near(id, c))])], kos: best.length };
+}
