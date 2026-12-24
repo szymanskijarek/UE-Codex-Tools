@@ -1,5 +1,6 @@
 export * from './character';
 export * from './progression';
+export * from './ties';
 export * from './economy';
 export * from './skills';
 export * from './company';

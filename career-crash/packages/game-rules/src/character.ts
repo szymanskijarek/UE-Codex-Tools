@@ -55,13 +55,16 @@ export function emptyLifetime(): LifetimeCounters {
   return { battles: 0, wins: 0, losses: 0, draws: 0, winStreak: 0, bestWinStreak: 0, kos: 0, downs: 0, knockdowns: 0, revives: 0, refereeHits: 0, drops: 0, mvps: 0, counters: {} };
 }
 
+/** A relationship this strong either way counts: friends at +3, rivals at −3 (02 §8.4). */
+export const TIE_AT = 3;
+
 export function toSnapshot(c: Character): CharacterSnapshot {
   const rivals = Object.entries(c.relationships)
-    .filter(([, v]) => v <= -3)
+    .filter(([, v]) => v <= -TIE_AT)
     .map(([k]) => k)
     .sort();
   const friends = Object.entries(c.relationships)
-    .filter(([, v]) => v >= 3)
+    .filter(([, v]) => v >= TIE_AT)
     .map(([k]) => k)
     .sort();
   return {

@@ -111,6 +111,13 @@ stage on Normal (with its 1–3 interviewers) with six line-ups: alone, one temp
 two temps, the friend, a hire and a temp, two hires, and prints the win rate of
 each (12 §6.4). Tune `economy.temps` and `economy.ladder` with it.
 
+`pnpm balance --watch [--hours=3] [--battles=120] [--only=crypto|incident|career]`
+measures what it's like to leave each show running (13 §2): time between big
+moments, feed lines a minute, how often a joke repeats, how early the hour is
+decided, and career fight lengths. It fails if a joke comes round more than 6
+times in an hour. Run it after changing `live.json` or the feed desk. The whole
+report takes about 35 s; the three shows can run side by side.
+
 ## 5. Art pipeline
 
 `tools/art-pipeline` (uses `sharp`) turns painted source art in `art/` into

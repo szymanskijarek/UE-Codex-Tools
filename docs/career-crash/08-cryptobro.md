@@ -355,9 +355,8 @@ and a second mapping file, no new engine work.
 - **Shared clock vs your own:** everyone sees the same moment (proposed). The
   alternative, each viewer starting their own run, is simpler but loses "did
   you see that liquidation at 14:37?".
-- **Interaction:** none in v1 (it's a market, not a game). Later maybe
-  cheering for a coin (a cosmetic confetti burst), never anything that changes
-  the fight.
+- **Interaction:** none yet. Agreed for later (13 §7): the crowd votes each
+  candle's **house rule**. Never a vote on a coin.
 - **Embedding** the floor as a widget on other sites: later, if wanted.
 
 ## 15. As built (phases 1–3)

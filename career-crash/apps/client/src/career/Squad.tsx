@@ -6,10 +6,10 @@ import { navigate, notify } from '../state';
 import { Card, CareerChip, Portrait } from '../ui/components';
 import { PuppetView } from './PuppetView';
 import { Loadout, RankBar, skillAlert } from './Career';
-import { HrChips } from './File';
+import { HrChips, TieChips } from './File';
 import { PageHead } from './CoreActions';
 import { GearIcons } from './Loot';
-import { applicants, currentCareer, dismiss, hire, HIRE_COST, lineup, lineupHr, mainChar, onGardenLeave, rarityOf, ROSTER_CAP, squadSlots, squadUnlocked, toggleSquad, type CareerSave } from './model';
+import { applicants, currentCareer, dismiss, hire, HIRE_COST, lineup, lineupHr, mainChar, onGardenLeave, rarityOf, ROSTER_CAP, squadSlots, squadUnlocked, tiesOf, toggleSquad, type CareerSave } from './model';
 
 const LEAVE_PCT = Math.round(bundle.economy.hr.gardenLeaveXpBp / 100);
 
@@ -58,6 +58,7 @@ export function SquadScreen({ save: s }: { save: CareerSave }) {
             Lv {cc.c.level} · {nameOf(cc.c.personality)} · {RANKS[careerRank(cc, cid) - 1]} {nameOf(cid)}
           </div>
           {mood !== 'neutral' && <div class="hr-warning small">😠 Unhappy with the line-up</div>}
+          <TieChips ties={tiesOf(s, cc)} />
         </div>
         <div class="row-actions">
           <button class={`ghost small ${unread ? 'alert' : ''}`} title={unread ? `${unread} unread HR note${unread === 1 ? '' : 's'}` : 'Personnel file'} onClick={() => navigate(`/career/file/${cc.c.id}`)}>

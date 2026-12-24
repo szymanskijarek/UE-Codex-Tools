@@ -993,7 +993,7 @@ export const marketSchema = z.object({
       wildcardEvery: int.min(2),
       /** A country whose score rose by at least this since the last session gets a SURGE. */
       surgeAt: int.min(1),
-      /** Score given to a country nobody has liked yet. */
+      /** Score given to a country nobody has liked yet (lower if its first like would score lower, so a like never hurts). */
       abstainScore: int,
       /** Sample likes for the prototype page: a country's typical likes per hour is about `sampleBase` ÷ its rank. */
       sampleBase: int.min(1),

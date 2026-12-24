@@ -201,11 +201,35 @@
    "That's it for {b}!",
    "{b} has clocked out. Permanently.",
    "{a} sends {b} home early!",
-   "{b} won't be making the afternoon meeting."
+   "{b} won't be making the afternoon meeting.",
+   "{b} is taking the rest of the day off. {a} insisted.",
+   "{a} closes the ticket on {b}. Status: resolved.",
+   "{b} has left the meeting without saying goodbye.",
+   "KO! {b} has been moved to the 'done' column.",
+   "{a} gives {b} their notice. Effective immediately.",
+   "Out of office: {b} is away, with no access to email or their legs.",
+   "{b} is down for the count, and {a} is already taking the credit.",
+   "{a} to {b}: per my last punch.",
+   "{b} would like a word with HR, once the room stops spinning.",
+   "That's {b} done. {a} adds it to the CV.",
+   "{b} is horizontal and no longer taking questions.",
+   "{a} the {aJob} has restructured {b}.",
+   "{b}'s calendar just cleared itself. KO for {a}!",
+   "Goodnight, {b}! {a} gets the lights.",
+   "{b} has been offboarded by {a}. There was no cake.",
+   "{a} shuts {b} down like a laptop at five on a Friday.",
+   "{b} goes down like a server on launch day.",
+   "KNOCKOUT! Somebody tell {b}'s line manager."
   ],
   "ko_env": [
    "{b} is out — taken down by the environment!",
-   "The {arena} claims {b}!"
+   "The {arena} claims {b}!",
+   "{b} is knocked out by the workplace itself.",
+   "{b} loses an argument with the building.",
+   "{b} is out, and the {arena} isn't saying a word.",
+   "{b} has become the reason for a new safety poster.",
+   "The {arena} 1, {b} 0.",
+   "{b} is out! Facilities have been informed."
   ],
   "ko_friendly": [
    "Oh no — {a} knocked out their OWN teammate {b}!",
@@ -1259,7 +1283,12 @@
    "{b} has stopped crawling. {b} is OUT.",
    "Nobody came for {b}. Knocked out!",
    "{b} waited for help. Help did not come. OUT!",
-   "Lights out for {b}, face-down on the floor."
+   "Lights out for {b}, face-down on the floor.",
+   "Nobody stopped for {b}. Everybody was just heading into a meeting. OUT!",
+   "{b} is out. The first-aider was on lunch.",
+   "{b} lay down for a second, and the second won.",
+   "Time's up for {b}. Help is still looking for a parking space.",
+   "{b} raised a support ticket. It expired. OUT!"
   ],
   "bark_crawl": [
    "I'm fine! I'm fine!",
@@ -3503,23 +3532,45 @@
    "📈 {sym} re-lists. {name} is back, v{v}.",
    "🔁 {name} ({sym}) relaunches. Version {v}. Same bro.",
    "📈 {sym} is back on the board. Buy the dip?",
-   "🔁 {name} re-enters the market. Bagholders cheer."
+   "🔁 {name} re-enters the market. Bagholders cheer.",
+   "📈 {name} is back with a new whitepaper. It's the old whitepaper. v{v}.",
+   "🔁 {sym} v{v} goes live. Audited by {name}'s cousin.",
+   "📈 {name} rebrands and returns. The logo is slightly rounder.",
+   "🔁 {sym} is trading again. {name} has learned nothing.",
+   "📈 Fresh start number {v} for {sym}.",
+   "🔁 {name} is back on the floor. It's only a loss if you stay down.",
+   "📈 {sym} returns from a short break it calls a strategy.",
+   "🔁 {sym} is up again. Standing up, that is."
   ],
   "market_liquidated": [
    "💥 LIQUIDATED! {name} ({sym}) is margin-called by {by}.",
    "💥 Margin call! {by} liquidates {sym}. Leverage: a lesson.",
    "💥 {sym} gets REKT. {by} takes the coins.",
-   "💥 {name} was 100× long on themselves. {by} closed the position."
+   "💥 {name} was 100× long on themselves. {by} closed the position.",
+   "💥 {sym} is liquidated. A thumbs up from {by}.",
+   "💥 {name} bought the top. The top was {by}.",
+   "💥 {sym}: position closed by {by}. Quite firmly.",
+   "💥 {name} had diamond hands, so {by} went for the knees.",
+   "💥 LIQUIDATED! {sym} asks if anyone has a spare couch. Nothing from {by}.",
+   "💥 {name}'s loan is called in, in person, by {by}.",
+   "💥 {sym} goes to zero. {name} calls it a healthy correction.",
+   "💥 Down goes {sym}! {name} blames the chart. The chart blames {by}."
   ],
   "market_breaker": [
    "⛔ Circuit breaker. Trading halted. {sym} takes the candle.",
    "⛔ TRADING HALTED. Everybody breathe. {sym} wins the candle.",
-   "⛔ Halt! The candle closes green for {sym}."
+   "⛔ Halt! The candle closes green for {sym}.",
+   "⛔ Trading halted. {sym} wins the candle, and the right to be smug about it.",
+   "⛔ Circuit breaker! {sym} tops the candle. Nobody ask about the fees.",
+   "⛔ Halt. {sym} takes it. Screenshots are being taken."
   ],
   "market_open": [
    "🔔 Candle {v} opens. Ten bros, one floor, zero adult supervision.",
    "🔔 New candle. {sym} leads the hour.",
-   "🔔 Candle {v}. The bros return to their desks. Briefly."
+   "🔔 Candle {v}. The bros return to their desks. Briefly.",
+   "🔔 Candle {v}. Same floor, fresh excuses.",
+   "🔔 Candle {v} opens. {sym} has already posted about it.",
+   "🔔 Here comes candle {v}. Nobody has read the terms."
   ],
   "bro_post_opportunity": [
    "I don't usually share this, but I'm sharing it with my 40,000 closest connections. ${sym} is about to do something. I can't say what. I can't say when. But I can say: few understand. 🚀",
@@ -3658,23 +3709,42 @@
   "incident_open": [
    "🔨 Session {v} is in order. {first} has the floor.",
    "🔨 Back from recess. Session {v}. {first}, you have the floor.",
-   "🔨 Session {v}: the Chair calls the hall to order. Nobody listens."
+   "🔨 Session {v}: the Chair calls the hall to order. Nobody listens.",
+   "🔨 Session {v}. {first} opens with a prepared statement and a run-up.",
+   "🔨 The Chair opens session {v} and moves the good chairs out of reach.",
+   "🔨 Session {v} begins. {first} has the floor, and plans to use it."
   ],
   "incident_walkon": [
    "{flag} {country} has entered the chamber.",
    "{flag} {name} ({country}) takes the empty seat and immediately sits on someone's lanyard.",
    "{flag} The doors open: {country} is on the floor.",
-   "{flag} {country} walks on to polite, nervous applause."
+   "{flag} {country} walks on to polite, nervous applause.",
+   "{flag} Your attention, please: {country} has joined the discussion.",
+   "{flag} {country} is on the floor. The agenda will not survive this.",
+   "{flag} {name} arrives for {country}, badge first.",
+   "{flag} Make room for {country}. {name} has brought notes.",
+   "{flag} {country} takes a seat, and looks at it like a weapon.",
+   "{flag} {country} has entered the chamber and declined the welcome pack.",
+   "{flag} Next speaker: {country}. Expect very little speaking.",
+   "{flag} {name} of {country} hands over their coat and walks on."
   ],
   "incident_out": [
    "{flag} {country} has been escorted out by Summit Security.",
    "{flag} {country}'s flag is lowered. They'll be back after a sandwich.",
-   "{flag} {country} has left the chamber, against their will."
+   "{flag} {country} has left the chamber, against their will.",
+   "{flag} {country} yields the floor. The floor came up to meet them.",
+   "{flag} {country} is out, and has asked for that to be struck from the minutes.",
+   "{flag} Security helps {country} find the exit, and then use it.",
+   "{flag} {country} withdraws from the talks, horizontally.",
+   "{flag} {country}'s place card is folded away. Back to the lobby."
   ],
   "incident_recess": [
    "🔨 Recess! {country} takes the session.",
    "🔨 The Chair calls a short recess. Session to {country}.",
-   "🔨 Recess. The minutes record a session win for {country}."
+   "🔨 Recess. The minutes record a session win for {country}.",
+   "🔨 Recess! {country} wins the session and goes straight for the biscuits.",
+   "🔨 Session adjourned. {country} comes out on top, in a strictly diplomatic sense.",
+   "🔨 Recess, with {country} ahead. The interpreters would like a raise."
   ],
   "incident_closing": [
    "🏛️ RESOLUTION PASSED: {country} wins the hour. {last} will carry the minutes.",

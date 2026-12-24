@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { LiveCommentator, type LiveLine } from '@cc/commentary';
+import { FeedDesk, LiveCommentator } from '@cc/commentary';
 import { bundle } from '@cc/content';
 import { addInfluence, emptyInfluence, floorClock, sessionInput, tallySession, type FloorClock, type Influence, type ScoredCountry } from '@cc/game-rules';
 import { TICKS_PER_SECOND, type BattleEvent } from '@cc/sim';
@@ -49,11 +49,8 @@ interface FeedLine {
   kind: string;
 }
 
-function fill(kind: string, vars: Record<string, string | number>): string {
-  const list = bundle.live[kind] ?? [];
-  const tpl = list[Math.floor(Math.random() * list.length)] ?? '';
-  return tpl.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''));
-}
+/** The feed desk's clock: the viewer's, in ticks. */
+const deskNow = () => Math.floor((now() * TICKS_PER_SECOND) / 1000);
 
 function Flag({ k, size = 20 }: { k: string; size?: number }) {
   return <img class="di-flag" src={flagUrl(k)} alt="" width={Math.round((size * 4) / 3)} height={size} loading="lazy" />;
@@ -96,9 +93,17 @@ export function Hall() {
   /** Other viewers' likes this session already shown, by country (vote service). */
   const othersSeenRef = useRef<Record<string, number>>({});
 
-  const push = (text: string, kind: string) => {
-    if (!text) return;
-    setLines((l) => [{ key: keyRef.current++, text, kind }, ...l].slice(0, FEED_MAX));
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  /** What gets said, and how often (13 §2): one desk for as long as the page is open. */
+  const desk = useMemo(() => new FeedDesk(), []);
+
+  const push = (text: string, kind: string) => setLines((l) => [{ key: keyRef.current++, text, kind }, ...l].slice(0, FEED_MAX));
+  /** A line of the page's own. Unless it `must` go out, the desk may have no room for it. */
+  const say = (pool: string, vars: Record<string, string | number>, kind: string, must = true) => {
+    const list = bundle.live[pool] ?? [];
+    const line = desk.say(list, Math.floor(Math.random() * list.length), deskNow(), 2, must);
+    if (line) push(line.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? '')), kind);
   };
   const setFollow = (k: string) => {
     setFollowState(k);
@@ -169,8 +174,8 @@ export function Hall() {
         if (e.hour !== floorClock(DEF, now()).hour) return;
         setLikesV((v) => v + 1);
         supportRef.current(e.key, e.n, e.mine);
-        if (e.source === 'careercrash') push(fill('incident_liked_away', { country: countryName(e.key) }), 'liked');
-        else if (e.mine) push(fill('incident_liked', { country: countryName(e.key) }), 'liked');
+        if (e.source === 'careercrash') say('incident_liked_away', { country: countryName(e.key) }, 'liked');
+        else if (e.mine) say('incident_liked', { country: countryName(e.key) }, 'liked');
       }),
     [],
   );
@@ -212,7 +217,7 @@ export function Hall() {
     player.drainEvents();
     console.info(`[incident] session ${clock.candle + 1}: caught up ${startAt} ticks in ${(performance.now() - t0).toFixed(0)} ms`);
     playerRef.current = player;
-    const commentator = new LiveCommentator(bundle, input);
+    const commentator = new LiveCommentator(bundle, input, desk, deskNow() - startAt);
     commentator.consume(player.world.events, player.world.events, true);
     const renderer = new BattleRenderer(input);
     rendererRef.current = renderer;
@@ -243,12 +248,13 @@ export function Hall() {
     // Surges at the seam (09 §5.4): scores that jumped since the last session.
     if (jumped.length && startAt < 140) {
       setSurges({ keys: jumped, until: Date.now() + SURGE_MS });
-      for (const k of jumped.slice(0, 2)) push(fill('incident_surge', vars(k)), 'surge');
+      for (const k of jumped.slice(0, 2)) say('incident_surge', vars(k), 'surge');
     }
     if (startAt < 40) {
       const first = lineup.order[0]!;
-      push(clock.candle === 0 ? fill('incident_opening', { first: countryName(first), hour: `${clock.hour.slice(11, 13)}:00` }) : fill('incident_open', { v: clock.candle + 1, first: countryName(first) }), 'open');
-      if (lineup.derby) push(fill('incident_derby', { a: countryName(lineup.derby.a), b: countryName(lineup.derby.b) }), 'derby');
+      if (clock.candle === 0) say('incident_opening', { first: countryName(first), hour: `${clock.hour.slice(11, 13)}:00` }, 'open');
+      else say('incident_open', { v: clock.candle + 1, first: countryName(first) }, 'open');
+      if (lineup.derby) say('incident_derby', { a: countryName(lineup.derby.a), b: countryName(lineup.derby.b) }, 'derby');
       if (clock.candle === 0) music.sting('start');
     }
     let raf = 0;
@@ -278,15 +284,16 @@ export function Hall() {
           renderer.render(player, flow ? dt : dt * 0.1, events);
           for (; crowdAt < crowd.length && crowd[crowdAt]!.tick <= player.tick; crowdAt++) supportRef.current(crowd[crowdAt]!.key, crowd[crowdAt]!.n, false);
           if (events.length) {
-            for (const l of commentator.consume(events, player.world.events, false) as LiveLine[]) if (l.importance >= 2 && !l.kind.startsWith('end_')) push(l.text, l.kind);
+            for (const l of commentator.consume(events, player.world.events)) push(l.text, l.kind);
             for (const e of events) {
               // An institution bursts in (09 §7.2).
               if (e.type === 'crash' && !mutedRef.current) music.sting('crash');
               if (e.type !== 'walkon') continue;
               const inK = input.teams[e.v]?.playerId ?? '';
               const outK = keyOf(e.b);
-              if (outK) push(fill('incident_out', vars(outK)), 'out');
-              push(fill('incident_walkon', vars(inK)), 'walkon');
+              // Your own country's comings and goings always make the feed.
+              say('incident_walkon', vars(inK), 'walkon', inK === followRef.current);
+              if (outK) say('incident_out', vars(outK), 'out', outK === followRef.current);
             }
           }
           if (player.done && !recessSaid) {
@@ -294,10 +301,10 @@ export function Hall() {
             const rows = tallySession(DEF, input.teams.map((x) => x.playerId), player.world.events, player.tick).sort((a, b) => b.points - a.points);
             if (clock.candle === clock.candles - 1) {
               const hourRows = closingRef.current();
-              push(fill('incident_closing', { country: countryName(hourRows[0]?.key ?? ''), last: countryName(hourRows[hourRows.length - 1]?.key ?? '') }), 'recess');
+              say('incident_closing', { country: countryName(hourRows[0]?.key ?? ''), last: countryName(hourRows[hourRows.length - 1]?.key ?? '') }, 'recess');
               music.sting('win');
             } else {
-              push(fill('incident_recess', { country: countryName(rows[0]?.key ?? '') }), 'recess');
+              say('incident_recess', { country: countryName(rows[0]?.key ?? '') }, 'recess');
               music.sting('crash');
             }
           }

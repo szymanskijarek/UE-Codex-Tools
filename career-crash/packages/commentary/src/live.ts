@@ -6,6 +6,7 @@
  */
 import type { ContentBundle } from '@cc/content-schema';
 import { layoutArena, Rng, type BattleEvent, type BattleInput } from '@cc/sim';
+import type { FeedDesk } from './feed';
 
 export interface LiveLine {
   tick: number;
@@ -13,6 +14,8 @@ export interface LiveLine {
   kind: string;
   importance: 1 | 2 | 3;
   actors: number[];
+  /** The line before names go in: what a viewer would recognise as the same joke. */
+  joke?: string;
 }
 
 interface Info {
@@ -37,9 +40,15 @@ export class LiveCommentator {
   private lastPlace = -1;
   private used = new Map<string, number>();
 
+  /**
+   * With a `desk` (floors that never stop), the desk sets the pace and rests
+   * the jokes; `deskAt` is the desk's time at this battle's tick 0.
+   */
   constructor(
     private bundle: ContentBundle,
     private input: BattleInput,
+    private desk?: FeedDesk,
+    private deskAt = 0,
   ) {
     this.rng = Rng.fromSeed(input.seed).fork('live');
   }
@@ -93,18 +102,23 @@ export class LiveCommentator {
     return this.make(0, 'intro', 3, {}, []) ?? { tick: 0, text: 'Here we go!', kind: 'intro', importance: 3, actors: [] };
   }
 
-  /** Pick a template, avoiding the most recently used one for this kind. */
+  /** Pick a template, avoiding the most recently used one for this kind (or, with a desk, every joke that still needs a rest). */
   private make(tick: number, kind: string, importance: 1 | 2 | 3, slots: Record<string, string>, actors: number[], lines?: string[]): LiveLine | null {
     const list = lines ?? this.bundle.live[kind];
     if (!list || list.length === 0) return null;
     let idx = this.rng.int(list.length);
-    if (list.length > 1 && this.used.get(kind) === idx) idx = (idx + 1) % list.length;
+    // Banter is quoted: the joke is the quote, not the "{a} to {b}" around it.
+    const jokes = slots.line ? list.map(() => slots.line!) : list;
+    if (this.desk && kind !== 'meanwhile') {
+      idx = this.desk.pick(jokes, idx, this.deskAt + tick);
+      if (idx < 0) return null;
+    } else if (list.length > 1 && this.used.get(kind) === idx) idx = (idx + 1) % list.length;
     this.used.set(kind, idx);
     const arena = this.nm(this.input.arenaId);
     const text = list[idx]!.replace(/\{(\w+)\}/g, (_, k: string) => slots[k] ?? (k === 'arena' ? arena.replace(/^\w/, (c) => c.toUpperCase()) : k))
       // "a office chair" → "an office chair"
       .replace(/\b([Aa]) ([aeiouAEIOU])/g, '$1n $2');
-    return { tick, text, kind, importance, actors };
+    return { tick, text, kind, importance, actors, joke: jokes[idx]! };
   }
 
   /**
@@ -118,9 +132,16 @@ export class LiveCommentator {
       const cand = this.candidate(e, all);
       if (!cand || silent) continue;
       const gap = e.t - this.lastTick;
-      if (cand.importance < 3 && gap < MIN_GAP[cand.importance]) continue;
-      if (cand.importance === 1 && cand.kind === this.lastKind) continue;
-      if (gap === 0 && this.sameTick >= 2) continue;
+      if (this.desk) {
+        // A floor's page rings its own bells, so the result isn't called here.
+        if (e.type === 'battleEnd' || !this.desk.hasRoom(cand.importance, this.deskAt + e.t)) continue;
+        if (cand.importance < 3 && cand.kind === this.lastKind) continue;
+        this.desk.ran(cand.joke ?? cand.text, this.deskAt + e.t);
+      } else {
+        if (cand.importance < 3 && gap < MIN_GAP[cand.importance]) continue;
+        if (cand.importance === 1 && cand.kind === this.lastKind) continue;
+        if (gap === 0 && this.sameTick >= 2) continue;
+      }
       this.sameTick = gap === 0 ? this.sameTick + 1 : 0;
       this.lastTick = e.t;
       this.lastKind = cand.kind;
@@ -285,7 +306,7 @@ export class LiveCommentator {
       case 'disarm':
         return this.make(e.t, 'disarm', 2, { ...base, item: this.nm(e.s) }, [e.a, e.b]);
       case 'choke':
-        return this.make(e.t, 'choke', 3, base, [e.a, e.b]);
+        return this.make(e.t, 'choke', 2, base, [e.a, e.b]);
       case 'consume':
         return this.make(e.t, e.v === 0 ? 'consume_start' : 'consume', e.v === 0 ? 1 : 2, { ...base, item: this.nm(e.s) }, [e.a]);
       case 'parry':

@@ -10,6 +10,7 @@ import { runBalance, toMarkdown } from './run';
 import { recordMarkets } from './record-markets';
 import { flatReport, marketReport } from './markets';
 import { incidentFlatReport, incidentReport } from './incident';
+import { watchReport, type WatchOpts } from './watch';
 
 const args = new Map<string, string>();
 for (const a of process.argv.slice(2)) {
@@ -62,6 +63,12 @@ if (args.get('incident') === 'true') {
   // pnpm balance --incident [--hours=12] [--sessions=6]: how often the most-liked country wins the hour (09 §11).
   console.log(incidentReport(bundle, Number(args.get('hours') ?? 12), Number(args.get('sessions') ?? 6)));
   process.exit(0);
+}
+if (args.get('watch') === 'true') {
+  // pnpm balance --watch [--hours=3] [--battles=120] [--only=crypto|incident|career]: what it's like to leave each show running (13 §2, §9). Fails if a joke comes round too often.
+  const r = watchReport(bundle, { hours: Number(args.get('hours') ?? 3), fights: Number(args.get('battles') ?? 120), only: args.get('only') as WatchOpts['only'] });
+  console.log(r.text);
+  process.exit(r.ok ? 0 : 1);
 }
 const mode = (args.get('mode') ?? 'duel_3v3') as BattleMode;
 const seed = args.get('seed') ?? 'balance0001';

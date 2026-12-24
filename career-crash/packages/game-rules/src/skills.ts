@@ -4,6 +4,7 @@ import { Rng, type CharacterSnapshot } from '@cc/sim';
 import { gearStats, opponentGear, type LootItem } from './loot';
 import { generateRecruit, toSnapshot, type Character } from './character';
 import { addXp, careerSlots } from './progression';
+import type { Nemesis } from './ties';
 
 // ---------------------------------------------------------------------------
 // Career ranks (03 §3.4): each career levels on its own as you fight in it.
@@ -133,6 +134,8 @@ export interface CareerChar {
   gear?: LootItem[];
   /** HR notes (06) the player has read in this character's personnel file. */
   readNotes?: string[];
+  /** Opponents they hold a grudge against, newest first (13 §4.3). */
+  nemeses?: Nemesis[];
 }
 
 export function careerRank(cc: CareerChar, careerId: string): number {

@@ -66,9 +66,12 @@ import {
   rollCrashers,
   recruitRarity,
   relationshipDeltas,
+  rememberNemeses,
   stageInfo,
   type ActiveHrNote,
   type CareerChar,
+  type WorkTie,
+  workTies,
   type Character,
   type CompanyName,
   type NameParts,
@@ -483,6 +486,7 @@ export function collectResults(s: CareerSave): CareerSave {
   const outcome: 'win' | 'draw' | 'loss' = out.result.winner === 0 ? 'win' : out.result.winner < 0 ? 'draw' : 'loss';
   const diff = difficulty(s.difficulty);
   const rel = relationshipDeltas(out.result, out.events);
+  const opponents = input.teams.slice(1).flatMap((t) => t.characters.map((c) => ({ id: c.id, name: c.name, career: c.careers[c.careers.length - 1]!, company: t.playerName })));
   // The first ladder stages pay extra XP, so the first levels come quickly (12 §7.4).
   const early = bundle.economy.progress.earlyXp;
   const earlyBp = !gig && stage < early.stages ? early.bp : 10000;
@@ -521,6 +525,7 @@ export function collectResults(s: CareerSave): CareerSave {
     applyBattleToCharacter(cc.c, r, outcome, mvp);
     const newTraits = evaluateTraits(bundle, cc.c);
     for (const [other, d] of rel.get(cc.c.id) ?? []) cc.c.relationships[other] = Math.max(-10, Math.min(10, (cc.c.relationships[other] ?? 0) + d));
+    rememberNemeses(cc, opponents);
     growth.push({ ...g, name: cc.c.name, newTraits, milestone: milestoneCheck(cc) });
   }
   // Garden Leave: a share of the fight's base XP for everyone not in the line-up (06 §2).
@@ -668,6 +673,12 @@ export function toggleSquad(s: CareerSave, id: string): string | null {
   if (s.squad.length >= seats) return seats < SQUAD_SIZE ? `Only ${seats} seat${seats === 1 ? '' : 's'} on your squad for now: send someone on Garden Leave first` : 'Squad is full: send someone on Garden Leave first';
   save({ ...s, squad: [...s.squad, id] });
   return null;
+}
+
+/** Who someone on the payroll gets on with, or doesn't (13 §4.3): colleagues, the friend from the story, and opponents they remember. */
+export function tiesOf(s: CareerSave, cc: CareerChar): WorkTie[] {
+  const friend = s.story?.friend;
+  return workTies(cc, [...Object.values(s.chars), ...(friend && !s.chars[friend.c.id] ? [friend] : [])]);
 }
 
 export function dismiss(s: CareerSave, id: string): void {

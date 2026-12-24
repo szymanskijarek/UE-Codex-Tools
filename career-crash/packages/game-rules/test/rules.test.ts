@@ -18,9 +18,12 @@ import {
   pickOpponents,
   ratingChange,
   regenTickets,
+  rememberNemeses,
   SPEND_GRAPH,
   teamPower,
   toSnapshot,
+  workTies,
+  type CareerChar,
 } from '../src/index';
 
 const econ = bundle.economy;
@@ -137,5 +140,25 @@ describe('economy (03 §5–7)', () => {
     const s = toSnapshot(c);
     expect(s.rivals).toEqual(['a']);
     expect(s.friends).toEqual(['b']);
+  });
+
+  it('names the people someone has feelings about: colleagues, and the last few opponents who floored them', () => {
+    const person = (id: string): CareerChar => ({ c: generateRecruit(bundle, Rng.fromSeed(id), id), careerXp: {}, nodes: [] });
+    const [me, pal, foe, stranger] = ['me', 'pal', 'foe', 'stranger'].map(person) as [CareerChar, CareerChar, CareerChar, CareerChar];
+    me.c.relationships = { pal: 4, foe: -1, gone: -9 };
+    const staff = [me, pal, foe, stranger];
+    expect(workTies(me, staff).map((t) => [t.id, t.kind])).toEqual([['pal', 'friend'], ['foe', 'cool']]);
+    for (let i = 0; i < 9; i++) {
+      me.c.relationships[`opp-${i}`] = -3;
+      me.c.relationships[`bystander-${i}`] = -1;
+      const at = (id: string) => ({ id, name: `Rival ${i}`, career: 'career.chef', company: 'Synergy Ltd' });
+      rememberNemeses(me, [at(`opp-${i}`), at(`bystander-${i}`)]);
+    }
+    rememberNemeses(me, [{ id: 'opp-5', name: 'Rival 5', career: 'career.chef', company: 'Synergy Ltd' }]);
+    expect(me.nemeses!.map((n) => n.id)).toEqual(['opp-5', 'opp-8', 'opp-7', 'opp-6', 'opp-4', 'opp-3']);
+    const ties = workTies(me, staff);
+    expect(ties).toHaveLength(8);
+    expect(ties[0]!.id).toBe('pal');
+    expect(ties.find((t) => t.id === 'opp-8')).toMatchObject({ kind: 'grudge', company: 'Synergy Ltd', name: 'Rival 8' });
   });
 });

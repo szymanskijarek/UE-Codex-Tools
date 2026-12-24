@@ -1,5 +1,5 @@
 import { bundle } from '@cc/content';
-import { createBattle, simulate } from '@cc/sim';
+import { createBattle, Rng, simulate } from '@cc/sim';
 import { describe, expect, it } from 'vitest';
 import { addInfluence, countriesDef, countryKeys, derbyOf, emptyInfluence, hostOf, log2x100, sampleTally, scoreLikes, sessionInput, sessionLineup, sessionRaid, tallySession } from '../src/incident';
 
@@ -38,6 +38,23 @@ describe('Diplomatic Incident (09)', () => {
     // Liking everyone equally changes nothing.
     const flat = scoreLikes(def, Object.fromEntries(countryKeys(def).map((k) => [k, 500])));
     expect(flat.every((c) => c.score === 0)).toBe(true);
+  });
+
+  it('one more like never lowers a score, the first one included', () => {
+    const keys = countryKeys(def);
+    const rng = Rng.fromSeed('likes');
+    const tallies = [sampleTally(def, HOUR, 1), sampleTally(def, HOUR, 11), {}];
+    // Quiet, busy and lopsided hours, with anything from a few countries liked to all of them.
+    for (let i = 0; i < 40; i++) {
+      const top = [2, 20, 200, 50_000][i % 4]!;
+      const share = [1000, 4000, 8000, 10_000][rng.int(4)]!;
+      tallies.push(Object.fromEntries(keys.map((k) => [k, rng.chance(share) ? rng.int(top) + 1 : 0])));
+    }
+    const of = (t: Record<string, number>, k: string) => scoreLikes(def, t).find((c) => c.key === k)!.score;
+    for (const t of tallies) for (const k of keys) expect(of({ ...t, [k]: (t[k] ?? 0) + 1 }, k), `${k} at ${t[k] ?? 0} likes`).toBeGreaterThanOrEqual(of(t, k));
+    // In an hour where only a few got a like, going without one is still the worst place to be.
+    const quiet = scoreLikes(def, { PL: 1, DE: 2, MX: 1 });
+    expect(Math.min(...quiet.filter((c) => !c.abstained).map((c) => c.score))).toBeGreaterThan(quiet.find((c) => c.abstained)!.score);
   });
 
   it('a liked country fights stronger, with the same build', () => {

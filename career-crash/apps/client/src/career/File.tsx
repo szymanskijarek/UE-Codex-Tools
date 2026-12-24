@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { bundle } from '@cc/content';
 import type { HrNoteDef } from '@cc/content-schema';
-import { careerRank, describeHrEffect, describeHrWhen, hrDirection, hrMood, hrNotesOf, RANKS, unreadHrNotes, type ActiveHrNote, type CareerChar } from '@cc/game-rules';
+import { careerRank, describeHrEffect, describeHrWhen, hrDirection, hrMood, hrNotesOf, RANKS, shortName, unreadHrNotes, type ActiveHrNote, type CareerChar, type WorkTie } from '@cc/game-rules';
 import { descOf, nameOf } from '../i18n';
 import { navigate } from '../state';
 import { Card } from '../ui/components';
 import { PuppetView } from './PuppetView';
-import { currentCareer, lineup, lineupHr, onGardenLeave, openFile, type CareerSave } from './model';
+import { currentCareer, lineup, lineupHr, onGardenLeave, openFile, tiesOf, type CareerSave } from './model';
 
 const TONE: Record<HrNoteDef['tone'], { label: string; cls: string }> = {
   buff: { label: 'Commendation', cls: 'buff' },
@@ -41,6 +41,37 @@ export function HrChips({ cc, active, compact = false }: { cc: CareerChar; activ
   );
 }
 
+const TIE: Record<WorkTie['kind'], { icon: string; cls: string; label: string }> = {
+  friend: { icon: '🤝', cls: 'buff', label: 'Work friends' },
+  warm: { icon: '🙂', cls: 'buff', label: 'Getting on' },
+  cool: { icon: '😒', cls: 'debuff', label: 'A bit frosty' },
+  grudge: { icon: '😤', cls: 'debuff', label: 'Not speaking' },
+};
+
+/** What HR has written down about two colleagues. */
+const TIE_NOTE: Record<WorkTie['kind'], string> = {
+  friend: 'Have picked each other up off the floor often enough to share a kettle.',
+  warm: 'Helped each other up at least once. Now nod in the corridor.',
+  cool: 'One of them caught an elbow. Both say it was the other.',
+  grudge: 'Too many accidents to be accidents. Please seat them apart.',
+};
+
+/** The friends and grudges that count, as chips for a staff row; `File` has the rest. */
+export function TieChips({ ties, max = 3 }: { ties: readonly WorkTie[]; max?: number }) {
+  const strong = ties.filter((t) => t.kind === 'friend' || t.kind === 'grudge');
+  if (!strong.length) return null;
+  return (
+    <div class="hr-chips">
+      {strong.slice(0, max).map((t) => (
+        <span class={`hr-chip ${TIE[t.kind].cls}`} title={t.company ? `Holds a grudge against ${t.name} of ${t.company}` : `${TIE[t.kind].label}: ${t.name}`}>
+          {TIE[t.kind].icon} {t.company ? t.name : shortName(bundle, t.name)}
+        </span>
+      ))}
+      {strong.length > max && <span class="muted small">+{strong.length - max} more</span>}
+    </div>
+  );
+}
+
 /** Personnel File: the character sheet where HR notes are revealed (06 §4). */
 export function FileScreen({ save: s, charId }: { save: CareerSave; charId?: string }) {
   const cc = s.chars[charId ?? s.mainId];
@@ -62,6 +93,9 @@ export function FileScreen({ save: s, charId }: { save: CareerSave; charId?: str
   const active = inLineup ? (lineupHr(s, team).get(cc.c.id) ?? []) : [];
   const activeIds = new Map(active.map((a) => [a.note.id, a.by]));
   const mood = hrMood(active) ?? 'neutral';
+  const ties = tiesOf(s, cc);
+  const grudges = ties.filter((t) => t.company);
+  const me = shortName(bundle, cc.c.name);
   const leave = onGardenLeave(s).some((x) => x.c.id === cc.c.id);
   const cid = currentCareer(cc);
   const status = cc.c.id === s.mainId ? 'Founder' : leave ? '🌷 On Garden Leave' : '💼 In the squad';
@@ -98,6 +132,44 @@ export function FileScreen({ save: s, charId }: { save: CareerSave; charId?: str
             {mood !== 'neutral' && <p class="hr-warning small">⚠️ Not happy with the current line-up. See the notes marked "in effect".</p>}
           </div>
         </div>
+
+        <Card class="hr-section">
+          <h2>Grudges and friendships</h2>
+          {ties.length === 0 && <p class="muted small">Nothing on file. Give it a week.</p>}
+          {ties
+            .filter((t) => !t.company)
+            .map((t) => (
+              <div class={`hr-note ${TIE[t.kind].cls}`}>
+                <div class="hr-note-head">
+                  <b>
+                    {TIE[t.kind].icon} {t.name}
+                  </b>
+                  <span class={`hr-stamp ${TIE[t.kind].cls}`}>{TIE[t.kind].label}</span>
+                </div>
+                <div class="small">
+                  {nameOf(t.career)}. {TIE_NOTE[t.kind]}
+                </div>
+              </div>
+            ))}
+          {grudges.length > 0 && (
+            <div class="hr-note debuff">
+              <div class="hr-note-head">
+                <b>{TIE.grudge.icon} Would like a word with</b>
+                <span class="hr-stamp debuff">Grudges</span>
+              </div>
+              <ul class="small hr-grudges">
+                {grudges.map((t) => (
+                  <li>
+                    <b>{t.name}</b>, {nameOf(t.career)} at {t.company}
+                  </li>
+                ))}
+              </ul>
+              <div class="small">
+                They floored {me}. If they meet again, {me} goes looking for them first.
+              </div>
+            </div>
+          )}
+        </Card>
 
         {cc.c.careers.map((career) => (
           <Card class="hr-section">

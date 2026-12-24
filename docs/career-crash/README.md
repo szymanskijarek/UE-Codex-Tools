@@ -21,7 +21,7 @@ can build the game incrementally without inventing architecture as it goes.
 | 10 | [Broken News](10-broken-news.md) | careercrash.org/news: a weekly news-satire minigame, each opened by the same studio segment (two anchors, one American, one British, whose desk argument spirals into a brawl); the episode script format and its checks, the minigame contract, the weekly pipeline and the content rules for real news. Block-out. |
 | 11 | [Broken News: the cast](11-broken-news-cast.md) | Who the people of BSN are: each one's flaw and why we love them, voices and sample lines, the relationship map, which character leads which story, and the art and mechanics the new cast needs. |
 | 12 | [Career story and Messages](12-career-story.md) | Proposal: the career mode's story told through LinkedIn-style messages (a friend introduces you, a recruiter unlocks Easy Apply, 2v2 with the friend, then temps and hires), 1–3 opponents per stage, progress features, cameos from the other shows, and the phased implementation plan. |
-| 13 | [Business as Usual](13-expansion-plan.md) | Draft plan: all four shows assessed as background viewing, and the always-on expansion: your office on a 25 + 5 minute day, one-click memos with visible consequences, a corner window, the Job Fair, phases and owner decisions. |
+| 13 | [Business as Usual](13-expansion-plan.md) | Approved plan, phase 0 built: all four shows assessed as background viewing, and the always-on expansion: your office on a 25 + 5 minute day, one-click memos with visible consequences, a corner window, the Job Fair, phases and owner decisions. |
 
 ## Precedence
 

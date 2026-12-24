@@ -1,10 +1,10 @@
-# 13 — Business as Usual: the always-on expansion (plan v0.1)
+# 13 — Business as Usual: the always-on expansion (plan v0.2)
 
-Status: **draft for the owner, nothing built.** Assesses Career Crash, Crypto
+Status: **approved by the owner on 24 Dec 2026; phase 0 is built (§13).** Assesses Career Crash, Crypto
 Bros, Diplomatic Incident and Broken News as things to leave running in the
 background, and plans the expansion. The title is a working title.
 
-Owner of (once approved): the always-on mode, its daily rhythm, memos, standing
+Owner of: the always-on mode, its daily rhythm, memos, standing
 orders, favours, the corner window, the shared channel and the Job Fair.
 
 **The idea in one line:** your own company plays itself all day in a corner of
@@ -33,8 +33,9 @@ missing is rhythm, memory and a reason to look up.
 
 ## 2. What the measurements say
 
-Run on 24 Dec 2026 on `dev` (sim 0.19): 16 recorded real market hours, 5 Summit
-hours on sample likes, 465 career fights on Normal.
+Run on 24 Dec 2026, before phase 0 (sim 0.19): 16 recorded real market hours, 5
+Summit hours on sample likes, 465 career fights on Normal. §13 has the numbers
+since; `pnpm balance --watch` measures them again.
 
 | Finding | Number | So |
 |---|---|---|
@@ -197,7 +198,7 @@ Sizes compare with work already done here.
 
 | # | Phase | What ships | Size | Done when |
 |---|---|---|---|---|
-| **0** | **Put right** | First-like bug; feed cut and ranked; choke-hold cooldown; grudges and friendships shown on the staff screens; `pnpm balance --watch` reporting §2's numbers on every run | Small | No line more than 6 times an hour; one like never lowers a score |
+| **0** ✓ | **Put right** | First-like bug; feed cut and ranked; choke-hold cooldown; grudges and friendships shown on the staff screens; `pnpm balance --watch` reporting §2's numbers on every run | Small | No line more than 6 times an hour; one like never lowers a score |
 | **1** | **Leave it on** | Corner window and small layout, captions, three cues, sound only, "while you were working", for both floors and career fights; "keep going" in career mode, stopping before bosses | About the Broken News block-out | 30 minutes untouched with no dead end |
 | **2** | **The day** | Your office on the 25 + 5 clock, 12 memos, standing orders, favours, the Big Meeting | About career story phase 1, plus sim work | Same seed, different answers: a visibly different Big Meeting every time |
 | **3** | **People** | Friendships, rivals, leavers who return, the BSN bulletin, seasons and the Annual Review, 48 memos | About career story phases 2 and 3 | A viewer can name someone on their staff and what they want |
@@ -242,11 +243,38 @@ separate site.
 
 ## 12. Decisions for the owner
 
-| # | Question | Recommendation |
+1, 2 and 4 were agreed on 24 Dec 2026. The rest go ahead as recommended unless
+the owner says otherwise.
+
+| # | Question | Answer |
 |---|---|---|
-| 1 | Your office first, or the shared channel first? | **Your office.** Full agency with one viewer, no server, and it works in the single-file build. |
-| 2 | The 25 + 5 day? | **Yes.** It gives the show a job in someone's working day. |
+| 1 ✓ | Your office first, or the shared channel first? | **Your office.** Full agency with one viewer, no server, and it works in the single-file build. |
+| 2 ✓ | The 25 + 5 day? | **Yes.** It gives the show a job in someone's working day. |
 | 3 | Does the office run while the page is closed? | **No.** Simpler, and nobody comes back to losses they didn't see. |
-| 4 | House-rule votes on the Trading Floor? | **Yes,** on rules only. |
+| 4 ✓ | House-rule votes on the Trading Floor? | **Yes,** on rules only. |
 | 5 | The Job Fair as the next spin-off? | **Yes,** in phase 4. |
 | 6 | Title: *Business as Usual*, *The Long Shift*, *Always Hiring*, *On the Clock* | *Business as Usual*, at `/live` |
+
+## 13. As built (phase 0)
+
+| Piece | State |
+|---|---|
+| Feed desk | `packages/commentary/src/feed.ts`. One `FeedDesk` per floor page, outliving the 5-minute fights: 6 s between lines, 3 s for the biggest news, and every joke rests 10 minutes. The bells, liquidations, your own likes and news of whoever you follow always go out. Career fights don't use it: a one-minute fight can call everything. |
+| Ranking | Choke holds are no longer top importance, in career fights too. |
+| More lines | 70 new ones where the pools ran dry: knockouts (6 → 24), liquidations, re-listings, walk-ons, exits, bells. |
+| First like | `scoreLikes`: a country without likes scores −2, or what its first like would score if that is lower. Tested: one more like never lowers a score (09 §5.2). |
+| Grudges and friendships | On the Squad rows and in the Personnel File. A save now keeps the last six opponents each person holds a grudge against, by name, job and company (`game-rules/src/ties.ts`); older saves start collecting with their next fight. What they *do* is still as in §2: that's phase 3. |
+| `pnpm balance --watch` | §2's numbers for both floors and career fights (`PIPELINES.md` §4). Fails if a joke comes round more than 6 times in an hour. |
+
+Now is 3 hours of each floor with the page's own lines counted in. Before is §2's
+16 hours for the Trading Floor and 2 hours for the Summit, commentary only.
+
+| | Before | Now |
+|---|---|---|
+| Feed lines a minute, Trading Floor · Summit Hall | 85 · 83 | **11.4 · 11.6** |
+| Same joke in an hour, at most | about 240 · 167 | **6 · 6** |
+| Choke holds, share of the Trading Floor feed | 28% | **5%** |
+| Knockouts that get a line | nearly all, lost in the flood | 41% · 33% |
+
+The Summit's balance didn't move (`--incident`, 24 hours): the most-liked country
+wins 38% of hours, before and after.

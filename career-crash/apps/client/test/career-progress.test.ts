@@ -1,7 +1,7 @@
 import { bundle } from '@cc/content';
 import { jobTitle, makeOffer, milestonesCrossed } from '@cc/game-rules';
 import { describe, expect, it } from 'vitest';
-import { acceptOffer, career, draftCharacter, mainChar, save, skipIntro, startCareer, storyCtx, type CareerSave } from '../src/career/model';
+import { acceptOffer, career, collectResults, draftCharacter, mainChar, prepareFight, save, skipIntro, startCareer, storyCtx, tiesOf, type CareerSave } from '../src/career/model';
 import { nextUps } from '../src/career/progress';
 import { milestonePost, titlePost } from '../src/career/feed';
 
@@ -72,5 +72,24 @@ describe('career progress (12 §7)', () => {
   it('the first stages pay extra XP', () => {
     expect(bundle.economy.progress.earlyXp.bp).toBeGreaterThan(10000);
     expect(bundle.economy.progress.earlyXp.stages).toBeGreaterThan(0);
+  });
+});
+
+describe('grudges on file (13 §4.3)', () => {
+  it('remembers who floored your staff by name and company, for the personnel file', () => {
+    newCareer();
+    // A trainee sent in far too deep: somebody is going to floor them.
+    save({ ...cur(), stage: 10 });
+    for (let i = 0; i < 10 && !mainChar(cur()).nemeses; i++) {
+      const { teams } = prepareFight({ ...cur(), stage: 10 });
+      collectResults(cur());
+      const me = mainChar(cur());
+      const foes = teams[1]!.characters.filter((c) => (me.c.relationships[c.id] ?? 0) <= -3);
+      expect((me.nemeses ?? []).map((n) => n.id).sort()).toEqual(foes.map((c) => c.id).sort());
+      for (const n of me.nemeses ?? []) expect(n).toMatchObject({ company: teams[1]!.playerName, name: teams[1]!.characters.find((c) => c.id === n.id)!.name });
+    }
+    const me = mainChar(cur());
+    expect(me.nemeses?.length).toBeGreaterThan(0);
+    expect(tiesOf(cur(), me).some((t) => t.kind === 'grudge' && t.company)).toBe(true);
   });
 });

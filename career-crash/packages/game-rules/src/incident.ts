@@ -72,7 +72,8 @@ function median(xs: number[]): number {
 /**
  * Score every country against the others that got likes (09 §5.2): log
  * scale, relative to the median, in units of the field's typical spread. A
- * country nobody has liked gets `abstainScore`.
+ * country nobody has liked gets `abstainScore`, or what its first like would
+ * score if that is lower: a like must never make a country weaker.
  */
 export function scoreLikes(def: MarketDef, tally: LikeTally): ScoredCountry[] {
   const L = def.likes!;
@@ -82,13 +83,20 @@ export function scoreLikes(def: MarketDef, tally: LikeTally): ScoredCountry[] {
     return { key, likes, weight: log2x100(1 + likes) };
   });
   const liked = rows.filter((r) => r.likes > 0).map((r) => r.weight);
-  const mid = median(liked);
-  const spread = Math.max(def.score.spreadFloor, median(liked.map((w) => Math.abs(w - mid))));
   const max = def.score.max;
+  const clamp = (n: number): number => Math.max(-max, Math.min(max, n));
+  const scorer = (field: number[]): ((weight: number) => number) => {
+    const mid = median(field);
+    const spread = Math.max(def.score.spreadFloor, median(field.map((w) => Math.abs(w - mid))));
+    return (weight) => clamp(Math.round(((weight - mid) * 100) / spread));
+  };
+  const score = scorer(liked);
+  const oneLike = log2x100(2);
+  const unliked = Math.min(clamp(L.abstainScore), scorer([...liked, oneLike])(oneLike));
   return rows.map((r) => {
     const abstained = r.likes === 0;
-    const score = abstained ? Math.max(-max, Math.min(max, L.abstainScore)) : Math.max(-max, Math.min(max, Math.round(((r.weight - mid) * 100) / spread)));
-    return { ...r, score, abstained, mandate: !abstained && score >= def.power.pumpAt, under: score <= def.power.dumpAt };
+    const s = abstained ? unliked : score(r.weight);
+    return { ...r, score: s, abstained, mandate: !abstained && s >= def.power.pumpAt, under: s <= def.power.dumpAt };
   });
 }
 

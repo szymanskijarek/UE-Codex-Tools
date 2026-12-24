@@ -2558,6 +2558,15 @@ body:has(.shell.li) {
   margin-top: 14px;
 }
 
+.hr-note-head + .small {
+  margin-top: 5px;
+}
+
+.hr-grudges {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
 .hr-note {
   padding: 10px 12px;
   margin: 10px 0;

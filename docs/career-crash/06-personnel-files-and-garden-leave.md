@@ -104,6 +104,9 @@ trigger on the character themselves.
 - **Opening the file** (the character sheet, `#/career/file/<id>`) marks every
   current note as read. Taking a new career adds that career's notes as unread
   again.
+- **Grudges and friendships** (13 §13) sit above the notes: how they get on with
+  colleagues, and the opponents they'd like a word with. The strong ones also
+  show as chips on the Squad rows.
 - **Unread notes still apply in fights.** You just don't know why someone
   played well or badly.
 - **The scowl:** when an **ally-caused** note with tone `debuff` or `mixed`

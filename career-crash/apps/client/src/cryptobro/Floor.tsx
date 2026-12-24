@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { LiveCommentator, type LiveLine } from '@cc/commentary';
+import { FeedDesk, LiveCommentator } from '@cc/commentary';
 import { bundle } from '@cc/content';
 import {
   addStandings,
@@ -57,11 +57,8 @@ interface Liquidation {
   until: number;
 }
 
-function fill(kind: string, vars: Record<string, string | number>): string {
-  const list = bundle.live[kind] ?? [];
-  const tpl = list[Math.floor(Math.random() * list.length)] ?? '';
-  return tpl.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''));
-}
+/** The feed desk's clock: the viewer's, in ticks. */
+const deskNow = () => Math.floor((now() * TICKS_PER_SECOND) / 1000);
 
 const pct = (bp: number) => `${bp > 0 ? '+' : ''}${(bp / 100).toFixed(2)}%`;
 
@@ -98,9 +95,15 @@ export function Floor() {
   /** The hour's standings right now (read by the render loop at the Closing Bell). */
   const closingRef = useRef<() => Standing[]>(() => []);
 
-  const push = (text: string, kind: string) => {
-    if (!text) return;
-    setLines((l) => [{ key: keyRef.current++, text, kind }, ...l].slice(0, FEED_MAX));
+  /** What gets said, and how often (13 §2): one desk for as long as the page is open. */
+  const desk = useMemo(() => new FeedDesk(), []);
+
+  const push = (text: string, kind: string) => setLines((l) => [{ key: keyRef.current++, text, kind }, ...l].slice(0, FEED_MAX));
+  /** A line of the page's own. Unless it `must` go out, the desk may have no room for it. */
+  const say = (pool: string, vars: Record<string, string | number>, kind: string, must = true) => {
+    const list = bundle.live[pool] ?? [];
+    const line = desk.say(list, Math.floor(Math.random() * list.length), deskNow(), 2, must);
+    if (line) push(line.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? '')), kind);
   };
 
   // The hour's snapshot; fetched again when the hour turns.
@@ -159,7 +162,7 @@ export function Floor() {
     const catchUpMs = performance.now() - t0;
     console.info(`[cryptobro] candle ${clock.candle + 1}: caught up ${startAt} ticks in ${catchUpMs.toFixed(0)} ms`);
     playerRef.current = player;
-    const commentator = new LiveCommentator(bundle, input);
+    const commentator = new LiveCommentator(bundle, input, desk, deskNow() - startAt);
     commentator.consume(player.world.events, player.world.events, true);
     const renderer = new BattleRenderer(input);
     rendererRef.current = renderer;
@@ -169,9 +172,9 @@ export function Floor() {
     if (startAt < 40) {
       if (clock.candle === 0) {
         const byChange = [...scored].sort((a, b) => b.changeBp - a.changeBp);
-        push(fill('market_opening', { up: byChange[0]?.symbol.toUpperCase() ?? '', down: byChange[byChange.length - 1]?.symbol.toUpperCase() ?? '' }), 'open');
+        say('market_opening', { up: byChange[0]?.symbol.toUpperCase() ?? '', down: byChange[byChange.length - 1]?.symbol.toUpperCase() ?? '' }, 'open');
         music.sting('start');
-      } else push(fill('market_open', { v: clock.candle + 1, sym: symbols[0] ?? '' }), 'open');
+      } else say('market_open', { v: clock.candle + 1, sym: symbols[0] ?? '' }, 'open');
     }
     let raf = 0;
     let last = performance.now();
@@ -197,13 +200,13 @@ export function Floor() {
         const events: BattleEvent[] = player.drainEvents();
         renderer.render(player, flow ? dt : dt * 0.1, events);
         if (events.length) {
-          for (const l of commentator.consume(events, player.world.events, false) as LiveLine[]) if (l.importance >= 2 && !l.kind.startsWith('end_')) push(l.text, l.kind);
+          for (const l of commentator.consume(events, player.world.events)) push(l.text, l.kind);
           for (const e of events) {
-            if (e.type === 'relist') push(fill('market_relist', { sym: symOf(e.a), name: nameOf(e.a), v: e.v + 1 }), 'relist');
+            if (e.type === 'relist') say('market_relist', { sym: symOf(e.a), name: nameOf(e.a), v: e.v + 1 }, 'relist', symOf(e.a) === followRef.current);
             else if (e.type === 'liquidated') {
               const sym = symOf(e.b);
               const by = e.a >= 0 && player.world.byId.get(e.a)?.kind === 'char' ? `${nameOf(e.a)} (${symOf(e.a)})` : 'the market';
-              push(fill('market_liquidated', { sym, name: nameOf(e.b), by }), 'liquidated');
+              say('market_liquidated', { sym, name: nameOf(e.b), by }, 'liquidated');
               liqUntil = t + LIQUIDATION_MS;
               setLiq({ sym, name: nameOf(e.b), by, until: Date.now() + LIQUIDATION_MS });
               renderer.hitStop(450, 0.9);
@@ -224,10 +227,10 @@ export function Floor() {
           if (clock.candle === clock.candles - 1) {
             // The Closing Bell: the hour's table is the earlier candles plus this one.
             const hourRows = closingRef.current();
-            push(fill('market_closing', { sym: hourRows[0]?.symbol ?? '', loser: hourRows[hourRows.length - 1]?.symbol ?? '' }), 'breaker');
+            say('market_closing', { sym: hourRows[0]?.symbol ?? '', loser: hourRows[hourRows.length - 1]?.symbol ?? '' }, 'breaker');
             music.sting('win');
           } else {
-            push(fill('market_breaker', { sym: rows[0]?.symbol ?? '' }), 'breaker');
+            say('market_breaker', { sym: rows[0]?.symbol ?? '' }, 'breaker');
             music.sting('crash');
           }
         }

@@ -2,7 +2,7 @@ import { bundle } from '@cc/content';
 import { generateRecruit, toSnapshot } from '@cc/game-rules';
 import { Rng, SIM_VERSION, simulate, type BattleInput } from '@cc/sim';
 import { describe, expect, it } from 'vitest';
-import { buildReport } from '../src/index';
+import { buildReport, FeedDesk, FLOOR_PACE, LiveCommentator } from '../src/index';
 
 function input(seed: string): BattleInput {
   const rng = Rng.fromSeed(seed);
@@ -50,5 +50,61 @@ describe('live commentary', () => {
     for (const k of ['bark_hurt', 'bark_attack', 'bark_ko_win', 'bark_ally_down', 'bark_burning', 'bark_panic', 'bark_win', 'intro', 'ko', 'ability', 'end_win']) {
       expect(bundle.live[k]?.length, k).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('the feed desk (13 §2)', () => {
+  const HOUR = 72_000;
+
+  it('an hour of non-stop news: about a dozen lines a minute, no joke more than six times', () => {
+    const desk = new FeedDesk();
+    const rng = Rng.fromSeed('desk');
+    const pools = Array.from({ length: 40 }, (_, p) => Array.from({ length: 6 }, (_, i) => `joke ${p}.${i}`));
+    const said = new Map<string, number[]>();
+    for (let t = 0; t < HOUR; t += 7) {
+      const line = desk.say(pools[rng.int(pools.length)], rng.int(6), t, rng.chance(3000) ? 3 : 2);
+      if (line) said.set(line, [...(said.get(line) ?? []), t]);
+    }
+    const lines = [...said.values()].flat();
+    expect(lines.length / 60).toBeGreaterThan(8);
+    expect(lines.length / 60).toBeLessThan(20);
+    for (const times of said.values()) {
+      expect(times.length).toBeLessThanOrEqual(6);
+      times.slice(1).forEach((t, i) => expect(t - times[i]!).toBeGreaterThanOrEqual(FLOOR_PACE.rest));
+    }
+  });
+
+  it('bigger news may follow sooner; news that must go out always does, with the longest-rested line', () => {
+    const desk = new FeedDesk();
+    expect(desk.say(['a'], 0, 0, 2)).toBe('a');
+    expect(desk.say(['b'], 0, FLOOR_PACE.gap[3], 2)).toBeNull();
+    expect(desk.say(['b'], 0, FLOOR_PACE.gap[3], 3)).toBe('b');
+    expect(desk.hasRoom(1, HOUR)).toBe(false);
+    const bells = ['x', 'y'];
+    expect([0, 1, 2, 3].map((t) => desk.say(bells, 0, 1000 + t, 2, true))).toEqual(['x', 'y', 'x', 'y']);
+    expect(desk.say(undefined, 0, HOUR, 3)).toBeNull();
+  });
+
+  it('keeps a joke resting from one fight to the next, quotes included', () => {
+    const desk = new FeedDesk();
+    const said = new Map<string, number>();
+    let lines = 0;
+    let ticks = 0;
+    for (let k = 0; k < 8; k++) {
+      const i = input(`desk-${k}`);
+      const out = simulate(i, bundle);
+      for (const l of new LiveCommentator(bundle, i, desk, ticks).consume(out.events, out.events)) {
+        lines++;
+        expect(l.importance).toBeGreaterThan(1);
+        expect(l.kind.startsWith('end_')).toBe(false);
+        expect(l.text).not.toMatch(/\{\w+\}/);
+        const at = ticks + l.tick;
+        if (said.has(l.joke!)) expect(at - said.get(l.joke!)!).toBeGreaterThanOrEqual(FLOOR_PACE.rest);
+        said.set(l.joke!, at);
+      }
+      ticks += out.result.ticks;
+    }
+    expect(lines).toBeGreaterThan(20);
+    expect(lines / (ticks / 1200)).toBeLessThan(20);
   });
 });
