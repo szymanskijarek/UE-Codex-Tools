@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { FeedDesk, LiveCommentator } from '@cc/commentary';
+import { FeedDesk, LiveCommentator, type Importance } from '@cc/commentary';
 import { bundle } from '@cc/content';
 import { addInfluence, emptyInfluence, floorClock, sessionInput, tallySession, type FloorClock, type Influence, type ScoredCountry } from '@cc/game-rules';
 import { TICKS_PER_SECOND, type BattleEvent } from '@cc/sim';
@@ -7,6 +7,12 @@ import { ReplayPlayer } from '../replay/player';
 import { BattleRenderer } from '../replay/renderer';
 import { music } from '../replay/music';
 import { keepAwake } from '../wake-lock';
+import { BACKGROUND_LEVEL, ShowSound } from '../watch/cues';
+import { beatMs } from '../watch/heart';
+import { liveLine } from '../watch/lines';
+import { bestMoment, type Moment } from '../watch/moment';
+import { Recap, type RecapInfo } from '../watch/Recap';
+import { CornerButton, CornerView, StageSlot, useAway, useWatch } from '../watch/Watch';
 import { countryName, DEF, flagUrl, guessHome, info, KEYS, search } from './countries';
 import { castLike, crowdStream, fallbackTally, flush, frozenTally, loadHour, myLikes, onLikes, othersPending, VOTE_URL, voteToken, type LikeEvent } from './likes';
 import { tallyPastSessions } from './past';
@@ -43,6 +49,13 @@ function firstFollow(): string {
   return guessHome() ?? 'ENG';
 }
 
+interface Past {
+  hour: string;
+  rows: Map<number, Influence[]>;
+  best: Map<number, Moment | null>;
+}
+const NO_PAST: Past = { hour: '', rows: new Map(), best: new Map() };
+
 interface FeedLine {
   key: number;
   text: string;
@@ -59,10 +72,15 @@ function Flag({ k, size = 20 }: { k: string; size?: number }) {
 const fmt = (n: number) => (n >= 10000 ? `${(n / 1000).toFixed(0)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
 export function Hall() {
-  const host = useRef<HTMLDivElement>(null);
+  const watch = useWatch({ title: 'Diplomatic Incident', theme: 'corner-incident', stageClass: 'stage cb-stage' });
+  const cornerRef = useRef(watch.corner);
+  cornerRef.current = watch.corner;
+  /** Stings in front of you, the three cues in the background (13 §6). */
+  const sound = useMemo(() => new ShowSound(), []);
   const [clock, setClock] = useState<FloorClock>(() => floorClock(DEF, now()));
   const [lines, setLines] = useState<FeedLine[]>([]);
-  const [past, setPast] = useState<Map<number, Influence[]>>(new Map());
+  /** The hour's finished sessions: influence, and the moment worth seeing again. */
+  const [past, setPast] = useState<Past>(NO_PAST);
   const [muted, setMuted] = useState(true);
   const [follow, setFollowState] = useState<string>(firstFollow);
   const [camera, setCamera] = useState(false);
@@ -98,12 +116,15 @@ export function Hall() {
   /** What gets said, and how often (13 §2): one desk for as long as the page is open. */
   const desk = useMemo(() => new FeedDesk(), []);
 
-  const push = (text: string, kind: string) => setLines((l) => [{ key: keyRef.current++, text, kind }, ...l].slice(0, FEED_MAX));
+  const push = (text: string, kind: string, importance: Importance) => {
+    watch.captions.offer(text, importance, performance.now());
+    setLines((l) => [{ key: keyRef.current++, text, kind }, ...l].slice(0, FEED_MAX));
+  };
   /** A line of the page's own. Unless it `must` go out, the desk may have no room for it. */
   const say = (pool: string, vars: Record<string, string | number>, kind: string, must = true) => {
     const list = bundle.live[pool] ?? [];
     const line = desk.say(list, Math.floor(Math.random() * list.length), deskNow(), 2, must);
-    if (line) push(line.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? '')), kind);
+    if (line) push(line.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? '')), kind, must ? 3 : 2);
   };
   const setFollow = (k: string) => {
     setFollowState(k);
@@ -117,15 +138,15 @@ export function Hall() {
 
   // The wall clock, a few times a second (the floor itself runs per frame).
   useEffect(() => {
-    const id = setInterval(() => {
+    const stop = watch.heart.every(250, () => {
       setClock((c) => {
         const n = floorClock(DEF, now());
         return n.candle !== c.candle || n.hour !== c.hour || n.breaker !== c.breaker || n.opening !== c.opening || n.closing !== c.closing || Math.floor(n.tick / 20) !== Math.floor(c.tick / 20) ? n : c;
       });
-    }, 250);
+    });
     keepAwake(true);
     return () => {
-      clearInterval(id);
+      stop();
       keepAwake(false);
     };
   }, []);
@@ -142,13 +163,13 @@ export function Hall() {
     if (!VOTE_URL) return;
     let alive = true;
     const key = `${clock.hour}#${clock.candle}`;
-    const late = setTimeout(() => alive && !frozenTally(clock.hour, clock.candle) && setDelayed(key), TALLY_WAIT_MS);
+    const late = watch.heart.after(TALLY_WAIT_MS, () => alive && !frozenTally(clock.hour, clock.candle) && setDelayed(key));
     void loadHour(clock.hour, clock.candle).then(() => alive && setVotesV((v) => v + 1));
-    const poll = setInterval(() => void loadHour(clock.hour, clock.candle, 1).then(() => alive && setVotesV((v) => v + 1)), POLL_MS);
+    const poll = watch.heart.every(POLL_MS, () => void loadHour(clock.hour, clock.candle, 1).then(() => alive && setVotesV((v) => v + 1)));
     return () => {
       alive = false;
-      clearTimeout(late);
-      clearInterval(poll);
+      late();
+      poll();
     };
   }, [clock.hour, clock.candle]);
 
@@ -180,19 +201,41 @@ export function Hall() {
     [],
   );
 
-  // Earlier sessions of this hour, worked out in the background.
+  // Earlier sessions of this hour, worked out in the background: only those that didn't play out on this page.
+  const pastRef = useRef(past);
+  pastRef.current = past;
+  const file = (hour: string, s: number, rows: Influence[], best: Moment | null) =>
+    setPast((p) => {
+      const old = p.hour === hour ? p : NO_PAST;
+      return { hour, rows: new Map(old.rows).set(s, rows), best: new Map(old.best).set(s, best) };
+    });
   useEffect(() => {
-    setPast(new Map());
-    if (clock.candle === 0 || !ready) return;
-    return tallyPastSessions(clock.hour, clock.candle, (s, rows) => setPast((m) => new Map(m).set(s, rows)));
+    if (!ready) return;
+    const known = pastRef.current.hour === clock.hour ? pastRef.current.rows : NO_PAST.rows;
+    const todo = Array.from({ length: clock.candle }, (_, s) => s).filter((s) => !known.has(s));
+    if (todo.length) return tallyPastSessions(clock.hour, todo, (s, rows, best) => file(clock.hour, s, rows, best));
   }, [clock.hour, clock.candle, ready]);
+
+  // "While you were working" (13 §6): told once the hour's earlier sessions are counted.
+  const [backFrom, setBackFrom] = useState<{ since: number; ms: number } | null>(null);
+  const [recap, setRecap] = useState<RecapInfo | null>(null);
+  const recapRef = useRef<(from: { since: number; ms: number }) => RecapInfo | null>(() => null);
+  useAway(!!watch.corner, (leftAt, ms) => setBackFrom({ since: leftAt + CLOCK_OFFSET, ms }));
+  useEffect(() => {
+    const info = backFrom && recapRef.current(backFrom);
+    if (!info) return;
+    setBackFrom(null);
+    setRecap(info);
+  });
+  watch.heart.audible = () => !mutedRef.current;
+  sound.muted = muted;
 
   // Other viewers' likes as the service reports them: spread over the next poll as beams (09 §5.4).
   useEffect(() => {
     if (!VOTE_URL || !session) return;
     const now = othersPending(clock.hour, clock.candle);
     const seen = othersSeenRef.current;
-    const timers: ReturnType<typeof setTimeout>[] = [];
+    const timers: (() => void)[] = [];
     for (const [k, n] of Object.entries(now)) {
       const fresh = n - (seen[k] ?? 0);
       if (fresh <= 0) continue;
@@ -200,15 +243,15 @@ export function Hall() {
       const bunches = Math.min(4, fresh);
       for (let i = 0; i < bunches; i++) {
         const share = Math.floor(fresh / bunches) + (i < fresh % bunches ? 1 : 0);
-        timers.push(setTimeout(() => supportRef.current(k, share, false), Math.random() * (POLL_MS - 1000)));
+        timers.push(watch.heart.after(Math.random() * (POLL_MS - 1000), () => supportRef.current(k, share, false)));
       }
     }
-    return () => timers.forEach(clearTimeout);
+    return () => timers.forEach((stop) => stop());
   }, [votesV, session]);
 
   // The current session: catch up to the wall clock, then play along with it.
   useEffect(() => {
-    if (!host.current || !session) return;
+    if (!watch.stage.isConnected || !session) return;
     const { input, lineup, surges: jumped } = session;
     const t0 = performance.now();
     const player = new ReplayPlayer(input, { probe: false });
@@ -250,14 +293,16 @@ export function Hall() {
       setSurges({ keys: jumped, until: Date.now() + SURGE_MS });
       for (const k of jumped.slice(0, 2)) say('incident_surge', vars(k), 'surge');
     }
+    sound.background = !!cornerRef.current || document.hidden;
     if (startAt < 40) {
       const first = lineup.order[0]!;
       if (clock.candle === 0) say('incident_opening', { first: countryName(first), hour: `${clock.hour.slice(11, 13)}:00` }, 'open');
       else say('incident_open', { v: clock.candle + 1, first: countryName(first) }, 'open');
       if (lineup.derby) say('incident_derby', { a: countryName(lineup.derby.a), b: countryName(lineup.derby.b) }, 'derby');
-      if (clock.candle === 0) music.sting('start');
+      if (clock.candle === 0) sound.play('start', 'big');
     }
-    let raf = 0;
+    renderer.drivenBy(watch.stage);
+    let stopBeat = () => {};
     let last = performance.now();
     let alive = true;
     let recessSaid = player.done;
@@ -266,13 +311,15 @@ export function Hall() {
     const badges = new Map(input.teams.map((t) => [t.playerId, flagUrl(t.playerId)]));
     void renderer
       .setBadges(badges)
-      .then(() => renderer.mount(host.current!))
+      .then(() => renderer.mount(watch.stage))
       .then(() => {
         if (!alive) return;
-        const loop = (t: number) => {
-          if (!alive) return;
-          const dt = Math.min(100, t - last);
+        const loop = (t: number, shown: boolean) => {
+          const dt = beatMs(t, last, shown);
           last = t;
+          sound.background = !!cornerRef.current || !shown;
+          renderer.sfx.setLevel(sound.background ? BACKGROUND_LEVEL : 1);
+          renderer.calm = !!cornerRef.current;
           const c = floorClock(DEF, now());
           const target = Math.min(c.tick, input.endless!.ticks);
           const behind = target - player.tick;
@@ -282,30 +329,38 @@ export function Hall() {
           player.advance(dt * flow);
           const events: BattleEvent[] = player.drainEvents();
           renderer.render(player, flow ? dt : dt * 0.1, events);
+          if (shown) renderer.paint();
           for (; crowdAt < crowd.length && crowd[crowdAt]!.tick <= player.tick; crowdAt++) supportRef.current(crowd[crowdAt]!.key, crowd[crowdAt]!.n, false);
           if (events.length) {
-            for (const l of commentator.consume(events, player.world.events)) push(l.text, l.kind);
+            for (const l of commentator.consume(events, player.world.events)) push(l.text, l.kind, l.importance);
             for (const e of events) {
               // An institution bursts in (09 §7.2).
-              if (e.type === 'crash' && !mutedRef.current) music.sting('crash');
+              if (e.type === 'crash') sound.play('crash', 'big');
               if (e.type !== 'walkon') continue;
               const inK = input.teams[e.v]?.playerId ?? '';
               const outK = keyOf(e.b);
               // Your own country's comings and goings always make the feed.
               say('incident_walkon', vars(inK), 'walkon', inK === followRef.current);
               if (outK) say('incident_out', vars(outK), 'out', outK === followRef.current);
+              if (inK === followRef.current) sound.play(null, 'yours');
+              else if (outK === followRef.current) sound.play(null, 'down');
             }
           }
           if (player.done && !recessSaid) {
             recessSaid = true;
             const rows = tallySession(DEF, input.teams.map((x) => x.playerId), player.world.events, player.tick).sort((a, b) => b.points - a.points);
+            // On file for the hour's table, unless it ran on stand-in votes: that one is counted again with the real ones.
+            if (session.key === `${clock.hour}#${clock.candle}` && !session.delayed) {
+              const { events: all, byId } = player.world;
+              file(clock.hour, clock.candle, rows, bestMoment(all, (id) => byId.get(id)?.kind === 'char' && byId.get(id)!.summonOf < 0));
+            }
             if (clock.candle === clock.candles - 1) {
               const hourRows = closingRef.current();
               say('incident_closing', { country: countryName(hourRows[0]?.key ?? ''), last: countryName(hourRows[hourRows.length - 1]?.key ?? '') }, 'recess');
-              music.sting('win');
+              sound.play('win', 'big');
             } else {
               say('incident_recess', { country: countryName(rows[0]?.key ?? '') }, 'recess');
-              music.sting('crash');
+              sound.play('crash', null);
             }
           }
           // Follow your country with the camera.
@@ -321,13 +376,12 @@ export function Hall() {
             lastUi = t;
             setFrame((n) => n + 1);
           }
-          raf = requestAnimationFrame(loop);
         };
-        raf = requestAnimationFrame(loop);
+        stopBeat = watch.heart.add(loop);
       });
     return () => {
       alive = false;
-      cancelAnimationFrame(raf);
+      stopBeat();
       renderer.destroy();
       rendererRef.current = null;
       playerRef.current = null;
@@ -344,12 +398,13 @@ export function Hall() {
   const player = playerRef.current;
   const teamKeys = input.teams.map((t) => t.playerId);
   const live = player ? tallySession(DEF, teamKeys, player.world.events, player.tick) : emptyInfluence(teamKeys);
+  const pastRows = past.hour === clock.hour ? past.rows : NO_PAST.rows;
   let hour = emptyInfluence(KEYS);
   for (let c = 0; c < clock.candle; c++) {
-    const rows = past.get(c);
+    const rows = pastRows.get(c);
     if (rows) hour = addInfluence(DEF, hour, rows);
   }
-  const countingPast = clock.candle > 0 && past.size < clock.candle;
+  const countingPast = Array.from({ length: clock.candle }, (_, c) => c).some((c) => !pastRows.has(c));
   const table = hour.map((h) => {
     const l = live.find((r) => r.key === h.key);
     return l ? { ...h, points: h.points + l.points, kos: h.kos + l.kos, floorS: h.floorS + l.floorS } : h;
@@ -367,6 +422,7 @@ export function Hall() {
   const walkOns = player ? player.world.events.filter((e) => e.type === 'walkon').length : 0;
   const perWalkOn = walkOns >= 3 ? elapsedS / walkOns : 11.5;
   const eta = (i: number) => Math.max(1, Math.round((i + 1) * perWalkOn));
+  const etaText = (i: number) => (eta(i) < 90 ? `~${eta(i)}s` : `~${Math.round(eta(i) / 60)} min`);
 
   const followOnFloor = onFloor.find((f) => f.key === follow);
   const followLobby = lobby.indexOf(follow);
@@ -380,10 +436,34 @@ export function Hall() {
   const rewinding = CLOCK_OFFSET !== 0;
   const hourLabel = `${clock.hour.slice(11, 13)}:00–${String((Number(clock.hour.slice(11, 13)) + 1) % 24).padStart(2, '0')}:00\u00a0UTC`;
   const winnerOf = (c: number) => {
-    const rows = past.get(c);
+    const rows = pastRows.get(c);
     return rows ? ([...rows].sort((a, b) => b.points - a.points)[0]?.key ?? null) : null;
   };
   const myRank = table.findIndex((r) => r.key === follow) + 1;
+  recapRef.current = ({ since, ms }) => {
+    if (countingPast || clock.candle === 0) return null;
+    // The sessions missed, as far as this hour goes.
+    const start = Date.parse(`${clock.hour}:00:00Z`);
+    const missed = [...pastRows.keys()].filter((c) => c < clock.candle && start + (c + 1) * (3_600_000 / clock.candles) > since);
+    const mine = table[myRank - 1];
+    const lines = [liveLine('away_incident_leader', { country: countryName(table[0]!.key), pts: table[0]!.points, last: countryName(table[table.length - 1]!.key) })];
+    if (mine && myRank > 1) lines.push(liveLine('away_incident_follow', { country: countryName(follow), rank: myRank, pts: mine.points }));
+    const wins = new Map<string, number>();
+    for (const c of missed) wins.set(winnerOf(c) ?? '', (wins.get(winnerOf(c) ?? '') ?? 0) + 1);
+    const [best] = [...wins].sort((a, b) => b[1] - a[1]);
+    if (best && best[1] > 1) lines.push(liveLine('away_incident_sessions', { country: countryName(best[0]), n: best[1], m: missed.length }));
+    const bruiser = [...table].sort((a, b) => b.kos - a.kos)[0]!;
+    if (bruiser.kos > 1) lines.push(liveLine('away_incident_kos', { country: countryName(bruiser.key), n: bruiser.kos }));
+    const pick = missed.filter((c) => past.best.get(c)).sort((a, b) => past.best.get(b)!.kos - past.best.get(a)!.kos)[0];
+    const tallyOf = (c: number) => frozenTally(clock.hour, c) ?? fallbackTally(clock.hour, c);
+    const fight = pick === undefined ? null : sessionInput(bundle, DEF, clock.hour, pick, tallyOf(pick), pick > 0 ? tallyOf(pick - 1) : undefined).input;
+    return {
+      ms,
+      lines: lines.slice(0, 3),
+      ...(fight ? { replay: { input: fight, moment: past.best.get(pick!)!, badges: new Map(fight.teams.map((t) => [t.playerId, flagUrl(t.playerId)])) } } : {}),
+    };
+  };
+  const secs = `${Math.floor(secsLeft / 60)}:${String(secsLeft % 60).padStart(2, '0')}`;
   const found = search(query);
 
   const doLike = () => {
@@ -436,14 +516,40 @@ export function Hall() {
           <b>{hourLabel}</b>
           <small>
             {rewinding && <span class="cb-rewind-tag">⏪ Rewind · </span>}
-            Session {clock.candle + 1}/{clock.candles} · {clock.closing ? 'closing ceremony' : clock.breaker ? 'recess' : `${Math.floor(secsLeft / 60)}:${String(secsLeft % 60).padStart(2, '0')} left`}
+            Session {clock.candle + 1}/{clock.candles} · {clock.closing ? 'closing ceremony' : clock.breaker ? 'recess' : `${secs} left`}
             {lineup.derby && <span class="di-derby-tag"> · ⚔️ derby hour</span>}
           </small>
         </div>
+        <CornerButton watch={watch} />
         <button class="ghost small" onClick={toggleSound} aria-label={muted ? 'Sound on' : 'Sound off'}>
           {muted ? '🔇' : '🔊'}
         </button>
       </header>
+      <CornerView
+        watch={watch}
+        tag={clock.closing || clock.opening ? 'Ceremony' : clock.breaker ? 'Recess' : clock.candle === clock.candles - 1 ? 'Last session' : 'Live'}
+        head={`Session ${clock.candle + 1}/${clock.candles} · ${clock.closing ? 'closing ceremony' : clock.breaker ? 'recess' : secs}`}
+        line={table.slice(0, 3).map((r, i) => (
+          <>
+            {i > 0 && ' · '}
+            <Flag k={r.key} size={11} /> <b>{countryName(r.key)}</b> {r.points}
+          </>
+        ))}
+        muted={muted}
+        onSound={toggleSound}
+      >
+        <p>
+          <b>
+            <Flag k={follow} size={13} /> {countryName(follow)}
+            {myRank > 0 && ` · #${myRank}`}
+          </b>
+          <small>{followOnFloor ? (followOnFloor.out ? 'Being escorted out' : 'On the floor now') : followLobby >= 0 ? `In the lobby, on in ${etaText(followLobby)}` : 'Waiting'}</small>
+        </p>
+        <button class="go" onClick={doLike} disabled={liked}>
+          {liked ? '✅ Liked this hour' : `👍 Like, counts from ${seamAt}`}
+        </button>
+      </CornerView>
+      {recap && <Recap info={recap} onClose={() => setRecap(null)} />}
 
       <section class="di-likebar" style={{ '--c': info(follow).color }}>
         <div class="di-you">
@@ -452,7 +558,7 @@ export function Hall() {
             <b>{countryName(follow)}</b>
             <small>
               {info(follow).name} ·{' '}
-              {followOnFloor ? (followOnFloor.out ? 'down! being escorted out' : 'on the floor now') : followLobby >= 0 ? `in the lobby, #${followLobby + 1} · on in ~${eta(followLobby)}s` : 'waiting'}
+              {followOnFloor ? (followOnFloor.out ? 'down! being escorted out' : 'on the floor now') : followLobby >= 0 ? `in the lobby, #${followLobby + 1} · on in ${etaText(followLobby)}` : 'waiting'}
               {myRank > 0 && ` · #${myRank} this hour`}
             </small>
           </div>
@@ -512,7 +618,7 @@ export function Hall() {
 
       <div class="cb-body">
         <div class="cb-stage-wrap">
-          <div class="stage cb-stage" ref={host} />
+          <StageSlot watch={watch} />
           {clock.opening && (
             <div class="cb-overlay opening di-ceremony">
               <b>🔨 OPENING CEREMONY</b>
@@ -584,7 +690,7 @@ export function Hall() {
                     <Flag k={k} size={16} />
                     <span>{countryName(k)}</span>
                     {lineup.wildcards.includes(k) && <small class="di-wild">🃏</small>}
-                    <small class="muted">~{eta(i)}s</small>
+                    <small class="muted">{etaText(i)}</small>
                   </button>
                 </li>
               ))}

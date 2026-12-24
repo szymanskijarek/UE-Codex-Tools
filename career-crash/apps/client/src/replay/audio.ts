@@ -105,11 +105,15 @@ function readMuted(): boolean {
   }
 }
 
+/** The mix's normal volume. */
+const MASTER = 0.55;
+
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private last = new Map<SfxName, number>();
+  private level = 1;
   muted = readMuted();
   /** Playback rate: < 1 lowers pitch and stretches sounds (slow-motion replays). */
   rate = 1;
@@ -126,7 +130,7 @@ export class Sfx {
         if (!AC) return;
         this.ctx = new AC();
         this.master = this.ctx.createGain();
-        this.master.gain.value = 0.55;
+        this.master.gain.value = MASTER * this.level;
         const comp = this.ctx.createDynamicsCompressor();
         this.master.connect(comp).connect(this.ctx.destination);
         const len = this.ctx.sampleRate;
@@ -138,6 +142,13 @@ export class Sfx {
     } catch {
       this.ctx = null;
     }
+  }
+
+  /** Overall loudness, 1 = normal: a fight playing in the background is quieter (13 §6). */
+  setLevel(level: number): void {
+    if (level === this.level) return;
+    this.level = level;
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(MASTER * level, this.ctx.currentTime, 0.2);
   }
 
   setMuted(m: boolean): void {

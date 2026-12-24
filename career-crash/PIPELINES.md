@@ -480,7 +480,7 @@ the single file, as normal files, so images download only when needed.
 
 **Branches:**
 - **`prod`:** production. Every push deploys careercrash.org.
-- **`dev`:** integration. Work lands here, and each push gets a preview URL.
+- **`dev`:** integration. Work lands here, and each push should get a preview URL (not working yet: §6.4).
 - **Feature branches:** open PRs into `dev`, and get preview URLs too.
 - **Releasing:** merge `dev` into `prod`.
 
@@ -501,6 +501,11 @@ redirects www.careercrash.org to careercrash.org (301, path and query kept). `ru
 sends it pages and public files; the hashed bundle under `/assets/` is served straight from
 the asset store without invoking it, so it costs about one Worker request per page view. Only
 handlers may be exported from it (the runtime rejects other named exports).
+
+**Preview builds don't work yet** (checked 24 Dec 2026): every build of a branch other than
+`prod` has failed since the first one on 30 September, while `prod` builds pass. The build
+itself and `wrangler versions upload --dry-run` are fine locally, so it looks like a setting or
+permission in Cloudflare; the build log there says which. Players aren't affected.
 
 Previews can be kept private with Cloudflare Access ("Previews only"). The
 custom domains in `wrangler.jsonc` attach careercrash.org and

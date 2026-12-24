@@ -2,6 +2,8 @@ import { bundle } from '@cc/content';
 import type { MarketDef } from '@cc/content-schema';
 import { candleInput, tallyCandle, type MarketSnapshot, type Standing } from '@cc/game-rules';
 import { createBattle } from '@cc/sim';
+import { bestMoment, type Moment } from '../watch/moment';
+import { soon } from '../watch/metronome';
 
 /** Ticks simulated per slice, so working out earlier candles never blocks the page for long. */
 const SLICE_TICKS = 500;
@@ -13,16 +15,18 @@ export function fightersOf(world: { entities: { id: number; kind: string; team: 
 
 /**
  * The standings of the hour's finished candles (08 §4.2), simulated headless
- * in the background, oldest first. Until the hourly worker publishes them with
- * the snapshot, the page works them out itself. Returns a cancel function.
+ * in the background, in the order given, with the best moment of each. Until
+ * the hourly worker publishes them with the snapshot, the page works out the
+ * ones it wasn't open for. Returns a cancel function.
  */
-export function tallyPastCandles(def: MarketDef, snapshot: MarketSnapshot, upTo: number, onCandle: (candle: number, rows: Standing[]) => void): () => void {
+export function tallyPastCandles(def: MarketDef, snapshot: MarketSnapshot, candles: number[], onCandle: (candle: number, rows: Standing[], best: Moment | null) => void): () => void {
   let cancelled = false;
-  let candle = 0;
+  let at = 0;
   let battle: ReturnType<typeof createBattle> | null = null;
   let symbols: string[] = [];
   const slice = () => {
-    if (cancelled || candle >= upTo) return;
+    if (cancelled || at >= candles.length) return;
+    const candle = candles[at]!;
     if (!battle) {
       const input = candleInput(bundle, def, snapshot, candle);
       symbols = input.teams.map((t) => t.playerId);
@@ -30,13 +34,15 @@ export function tallyPastCandles(def: MarketDef, snapshot: MarketSnapshot, upTo:
     }
     for (let i = 0; i < SLICE_TICKS && !battle.done(); i++) battle.step();
     if (battle.done()) {
-      onCandle(candle, tallyCandle(def, symbols, battle.world.events, fightersOf(battle.world, symbols.length)));
+      const fighters = fightersOf(battle.world, symbols.length);
+      const ids = new Set(fighters.map((e) => e.id));
+      onCandle(candle, tallyCandle(def, symbols, battle.world.events, fighters), bestMoment(battle.world.events, (id) => ids.has(id)));
       battle = null;
-      candle++;
+      at++;
     }
-    setTimeout(slice, 0);
+    soon(slice);
   };
-  setTimeout(slice, 0);
+  soon(slice);
   return () => {
     cancelled = true;
   };

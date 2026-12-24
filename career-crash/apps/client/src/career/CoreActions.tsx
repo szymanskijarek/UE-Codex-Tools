@@ -36,19 +36,29 @@ export function developPhoto(s: CareerSave): void {
  * results is settled first (pay, XP, loot and the feed all happen as usual).
  */
 export function startNextFight(s: CareerSave): void {
+  navigate(queueNextFight(s) ? '/replay/career' : '/career');
+}
+
+/** Show a career fight that's been set up and not settled yet, e.g. after the page was reloaded mid-fight. */
+export function showPending(s: CareerSave | null): boolean {
+  if (!s?.pending) return false;
+  const { input, stage, gig } = s.pending;
+  currentReplay.value = { id: 'career', input, title: gig ? `Gig · vs ${input.teams[1]?.playerName}` : `Stage ${stage + 1} · vs ${stageInfo(bundle, stage).company}`, back: gig ? '/career' : '/career/results' };
+  return true;
+}
+
+/** Set the next ladder fight up for the replay screen without going there. False when there isn't one yet. */
+export function queueNextFight(s: CareerSave): boolean {
   let cur = s;
   if (cur.pending) {
     cur = collectResults(cur);
     developPhoto(cur);
   }
-  if (!canApply(cur)) {
-    navigate('/career');
-    return;
-  }
+  if (!canApply(cur)) return false;
   const info = stageInfo(bundle, cur.stage);
   const input = prepareFight(cur);
   currentReplay.value = { id: 'career', input, title: `Stage ${cur.stage + 1} · vs ${info.company}`, back: '/career/results' };
-  navigate('/replay/career');
+  return true;
 }
 
 /** "2 interviewers": how many the next stage has (12 §5). */

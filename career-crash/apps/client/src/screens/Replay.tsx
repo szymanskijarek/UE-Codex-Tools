@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { arenaSong, matchTempo, music } from '../replay/music';
 import { buildReport, LiveCommentator, type BattleReport, type LiveLine } from '@cc/commentary';
 import { bundle } from '@cc/content';
+import { stageInfo } from '@cc/game-rules';
 import { simulate, type BattleEvent } from '@cc/sim';
 import { recordGrudges } from '../sandbox-rivals';
 import { api } from '../api';
@@ -10,9 +11,17 @@ import { currentReplay, navigate, notify } from '../state';
 import { ReplayPlayer } from '../replay/player';
 import { BattleRenderer } from '../replay/renderer';
 import { Card, CareerChain, Empty } from '../ui/components';
-import { career } from '../career/model';
-import { startNextFight } from '../career/CoreActions';
+import { career, collectResults } from '../career/model';
+import { developPhoto, queueNextFight, showPending, startNextFight } from '../career/CoreActions';
+import { canKeepGoing, friendlyFight, logFight, losingStreak, run, setKeepGoing, waitingFor } from '../career/keep-going';
+import { careerRecap } from '../career/recap';
 import { keepAwake } from '../wake-lock';
+import { beatMs } from '../watch/heart';
+import { BACKGROUND_LEVEL, ShowSound } from '../watch/cues';
+import { liveLine } from '../watch/lines';
+import { bestMoment } from '../watch/moment';
+import { Recap, type RecapInfo } from '../watch/Recap';
+import { CornerButton, CornerView, StageSlot, useAway, useWatch } from '../watch/Watch';
 
 const SPEEDS = [1, 2, 4];
 const FEED_MAX = 40;
@@ -29,6 +38,8 @@ const BOSS_INTRO_MS = 3600;
 /** Gatecrashers (07): how long the fight holds while they make their entrance, and the gap between their lines. */
 const CRASH_INTRO_MS = 3400;
 const CRASH_LINE_GAP_MS = 900;
+/** Keep going (13 §8): how long the result stays up before the next fight. */
+const NEXT_MS = 9000;
 /**
  * Whether action replays are on. A new key (was `cc.replays`): the old toggle
  * was a bare ⟲ that looked like "watch again", so players switched replays off
@@ -62,12 +73,22 @@ interface ActionReplay {
   skip?: boolean;
 }
 
+/** The same words for as long as the same boss is waiting. */
+const askLine = (stage: number, boss: string) => liveLine('boss_waiting', { boss }, (stage * 0.37) % 1);
+
 interface FeedLine extends LiveLine {
   key: number;
 }
 
 export function Replay({ battleId }: { battleId?: string }) {
-  const host = useRef<HTMLDivElement>(null);
+  const watch = useWatch({ title: 'Career Crash', theme: 'corner-career', stageClass: 'stage' });
+  const cornerRef = useRef(watch.corner);
+  cornerRef.current = watch.corner;
+  /** Stings in front of you, the three cues in the background (13 §6). */
+  const sound = useMemo(() => new ShowSound(), []);
+  /** Seconds until the next fight starts by itself. */
+  const [nextIn, setNextIn] = useState<number | null>(null);
+  const [recap, setRecap] = useState<RecapInfo | null>(null);
   const playerRef = useRef<ReplayPlayer | null>(null);
   const rendererRef = useRef<BattleRenderer | null>(null);
   const commentatorRef = useRef<LiveCommentator | null>(null);
@@ -76,6 +97,8 @@ export function Replay({ battleId }: { battleId?: string }) {
   const overShownRef = useRef(false);
   const [tick, setTick] = useState(0);
   const [speed, setSpeed] = useState(1);
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [replaysOn, setReplaysOn] = useState(readReplayPref);
@@ -93,7 +116,7 @@ export function Replay({ battleId }: { battleId?: string }) {
       const line = lines[Math.floor(Math.random() * lines.length)]!;
       introRef.current = { id: ent.id, until: performance.now() + BOSS_INTRO_MS, line, spoken: false };
       renderer.setReplay([ent.id], '☠ BOSS FIGHT', `${snap.name} · ${nameOf(job)}`, 0.85);
-      music.sting('boss');
+      sound.play('boss', 'big');
       const feed = (bundle.live.boss_intro_feed ?? ['{name}: “{line}”'])[0]!;
       pushLines([{ tick: 0, text: feed.replace('{name}', snap.name).replace('{job}', nameOf(job)).replace('{line}', line), kind: 'boss', importance: 3, actors: [ent.id] }]);
       return;
@@ -111,11 +134,11 @@ export function Replay({ battleId }: { battleId?: string }) {
     const pickLine = (l: string[], i: number) => l[(Math.floor(Math.random() * l.length) + i) % l.length]!;
     const lines = ids.map((_, i) => pickLine(i === 0 ? set.leader.lines : set.henchmen.lines, i));
     crashRef.current = { ids, lines, spoken: ids.map(() => false), start: now };
-    music.sting('crash');
+    sound.play('crash', 'big');
     renderer.setReplay(ids, '🚨 GATECRASHERS!', `${nameOf(set.id)} · ${set.leader.name}, ${nameOf(set.leader.persona)}`, 0.9);
   };
   const endBossIntro = (tick: number) => {
-    music.sting('start');
+    sound.play('start', null);
     introRef.current = null;
     rendererRef.current?.setReplay(null);
     const go = bundle.live.boss_fight ?? ['Fight!'];
@@ -139,6 +162,11 @@ export function Replay({ battleId }: { battleId?: string }) {
 
   // Deep link: load from the server when we don't already have the input.
   useEffect(() => {
+    if (battleId === 'career') {
+      // Reloaded in the middle of a career fight: it's in the save, so show it again.
+      if (!rep) showPending(career.value);
+      return;
+    }
     if (!battleId || battleId === 'local' || rep?.id === battleId) return;
     setLoading(true);
     api
@@ -159,6 +187,7 @@ export function Replay({ battleId }: { battleId?: string }) {
 
   const pushLines = (lines: LiveLine[]) => {
     if (lines.length === 0) return;
+    for (const l of lines) watch.captions.offer(l.text, l.importance, performance.now());
     setFeed((f) => [...lines.map((l) => ({ ...l, key: keyRef.current++ })).reverse(), ...f].slice(0, FEED_MAX));
   };
 
@@ -171,8 +200,9 @@ export function Replay({ battleId }: { battleId?: string }) {
   };
 
   useEffect(() => {
-    if (!rep || !host.current) return;
+    if (!rep || !watch.stage.isConnected) return;
     const player = new ReplayPlayer(rep.input);
+    player.speed = speedRef.current;
     playerRef.current = player;
     if (rep.resultHash && player.finalHash !== rep.resultHash) {
       // 01 §3.3: a mismatch is a determinism bug; show the replay anyway and report it.
@@ -183,8 +213,19 @@ export function Replay({ battleId }: { battleId?: string }) {
       notify('Replay desync detected — please report this bug.', 'error');
     }
     setReport(buildReport(bundle, rep.input, simulate(rep.input, bundle)));
+    // One fight can follow another on this screen: what the last one left behind goes.
     replayCountRef.current = 0;
     actionRef.current = null;
+    introRef.current = null;
+    crashRef.current = null;
+    coveredRef.current = -1;
+    sourceCooldownRef.current.clear();
+    lastKoStingRef.current = -1e9;
+    setInReplay(false);
+    setPaused(false);
+    setTick(0);
+    setNextIn(null);
+    watch.captions.clear();
     const commentator = resetCommentary(player);
     const stations = bundle.arenas.find((a) => a.id === rep.input.arenaId)?.stations ?? [];
     // Which fight location an entity is at (for "Meanwhile, at the Frozen Aisle:" lines).
@@ -202,22 +243,41 @@ export function Replay({ battleId }: { battleId?: string }) {
       });
       return best;
     };
-    setFeed([{ ...commentator.intro(), key: keyRef.current++ }]);
+    const intro = commentator.intro();
+    setFeed([{ ...intro, ...(rep.id === 'friendly' ? { text: liveLine('friendly_open') } : {}), key: keyRef.current++ }]);
     music.play(arenaSong(rep.input.arenaId));
     const renderer = new BattleRenderer(rep.input);
     rendererRef.current = renderer;
     setMuted(renderer.sfx.muted);
-    let raf = 0;
+    renderer.drivenBy(watch.stage);
+    let stopBeat = () => {};
     let last = performance.now();
     let alive = true;
-    void renderer.mount(host.current).then(() => {
+    /** When the fight ended, for the pause before the next one. */
+    let doneAt: number | null = null;
+    const isFighter = (id: number) => {
+      const e = player.world.byId.get(id);
+      return e?.kind === 'char' && e.summonOf < 0;
+    };
+    /** Someone whose fall is news: the player's own character, or a boss. */
+    const isBig = (id: number) => {
+      const snap = player.world.byId.get(id)?.snapshotId;
+      const who = snap && rep.input.teams.flatMap((t) => t.characters).find((c) => c.id === snap);
+      return !!who && (who.id === career.value?.mainId || !!bundle.careers.find((c) => c.id === who.careers[who.careers.length - 1])?.boss);
+    };
+    void renderer.mount(watch.stage).then(() => {
+      if (!alive) return;
+      sound.background = !!cornerRef.current || document.hidden;
       startBossIntro(player, renderer);
       // Count-in for the fight (a boss fight gets it after the boss's entrance).
-      if (!introRef.current) music.sting('start');
-      const loop = (now: number) => {
-        if (!alive) return;
-        const dt = Math.min(100, now - last);
+      if (!introRef.current) sound.play('start', null);
+      const loop = (now: number, shown: boolean) => {
+        const dt = beatMs(now, last, shown);
         last = now;
+        sound.background = !!cornerRef.current || !shown;
+        sound.muted = renderer.sfx.muted && !music.enabled;
+        renderer.sfx.setLevel(sound.background ? BACKGROUND_LEVEL : 1);
+        renderer.calm = !!cornerRef.current;
         const intro = introRef.current;
         if (intro) {
           if (!intro.spoken) intro.spoken = renderer.speak(intro.id, intro.line, BOSS_INTRO_MS - 500);
@@ -268,6 +328,7 @@ export function Replay({ battleId }: { battleId?: string }) {
         player.advance(dt * flow);
         const events = player.drainEvents();
         renderer.render(player, flow || hold ? dt : dt * 0.1, events);
+        if (shown) renderer.paint();
         if (ar?.active) {
           // Punchy: quick run-up, slow motion only around the impacts, then straight back.
           const slow = ar.dramatic ? REPLAY_SPEED * 0.7 : REPLAY_SPEED;
@@ -286,18 +347,18 @@ export function Replay({ battleId }: { battleId?: string }) {
           if (events.length > 0 && commentatorRef.current) pushLines(commentatorRef.current.consume(events, player.world.events, false, locate));
           // Music cues: sudden death, knockouts (not too often) and the result.
           for (const e of events) {
-            if (e.type === 'suddenDeath') music.sting('suddenDeath');
+            if (e.type === 'suddenDeath') sound.play('suddenDeath', null);
             else if (e.type === 'ko' && player.world.byId.get(e.b)?.kind === 'char' && now - lastKoStingRef.current > 4000) {
               lastKoStingRef.current = now;
-              music.sting('ko');
-            } else if (e.type === 'battleEnd') music.sting(e.v < 0 ? 'draw' : rep.id === 'career' && e.v !== 0 ? 'lose' : 'win');
+              sound.play('ko', isBig(e.b) ? 'down' : null);
+            } else if (e.type === 'battleEnd') sound.play(e.v < 0 ? 'draw' : rep.id !== 'local' && e.v !== 0 ? 'lose' : 'win', null);
           }
           // Gatecrashers just burst in: stop for their entrance.
           const crashEv = events.find((e) => e.type === 'crash');
           if (crashEv && !crashRef.current) startCrash(player, renderer, crashEv.s, now);
           // Queue a replay for knockouts and other big moments.
           const pending = actionRef.current && !actionRef.current.active ? actionRef.current : null;
-          if (replaysOnRef.current && (pending || (!actionRef.current && (replayCountRef.current < MAX_REPLAYS || events.some((e) => e.type === 'revenge'))))) {
+          if (shown && replaysOnRef.current && (pending || (!actionRef.current && (replayCountRef.current < MAX_REPLAYS || events.some((e) => e.type === 'revenge'))))) {
             const world = player.world;
             // The thing responsible: a machine or thrower for hits/landings, the hitter behind a down/KO.
             const sourceOf = (e: BattleEvent): number => {
@@ -373,18 +434,66 @@ export function Replay({ battleId }: { battleId?: string }) {
           music.setTempo(matchTempo(player.tick, player.totalTicks));
         }
         setTick(player.tick);
-        raf = requestAnimationFrame(loop);
+        // Keep going: the result, a moment to take it in, then whatever comes next.
+        if (!player.done || actionRef.current || !run.value.on || !canKeepGoing(career.value) || (rep.id !== 'career' && rep.id !== 'friendly')) {
+          if (doneAt !== null) setNextIn(null);
+          doneAt = null;
+        } else {
+          doneAt ??= now;
+          setNextIn(Math.max(0, Math.ceil((NEXT_MS - (now - doneAt)) / 1000)));
+          if (now - doneAt >= NEXT_MS) {
+            alive = false;
+            stopBeat();
+            goOn(player, isFighter);
+          }
+        }
       };
-      raf = requestAnimationFrame(loop);
+      stopBeat = watch.heart.add(loop);
     });
     return () => {
       alive = false;
-      cancelAnimationFrame(raf);
+      stopBeat();
       renderer.destroy();
       rendererRef.current = null;
       playerRef.current = null;
     };
   }, [rep?.input]);
+
+  /** Settle the fight that just ended and set up what comes next: the ladder, or a friendly while it waits for you. */
+  const goOn = (player: ReplayPlayer, isFighter: (id: number) => boolean) => {
+    let s = career.value;
+    if (!rep || !s) return;
+    const friendly = rep.id === 'friendly';
+    const { events, byId } = player.world;
+    const winner = events.find((e) => e.type === 'battleEnd')?.v ?? -1;
+    const nameAt = (id: number) => byId.get(id)?.name ?? '';
+    const floored = events.filter((e) => e.type === 'downed' && isFighter(e.b) && e.a >= 0 && isFighter(e.a) && byId.get(e.b)!.team === 0 && byId.get(e.a)!.team !== 0).map((e): [string, string] => [nameAt(e.b), nameAt(e.a)]);
+    // A gig waits on the ladder's side: it neither moves you up nor counts as a loss there.
+    const gig = !!s.pending?.gig;
+    logFight({ outcome: winner === 0 ? 'win' : winner < 0 ? 'draw' : 'loss', stage: s.pending?.stage ?? s.stage, friendly: friendly || gig, at: Date.now(), input: rep.input, moment: bestMoment(events, isFighter), floored });
+    if (!friendly && s.pending) {
+      s = collectResults(s);
+      if (!document.hidden) developPhoto(s);
+    }
+    const waiting = waitingFor(s, run.value.log);
+    if (!waiting) {
+      queueNextFight(s);
+      return;
+    }
+    // The ladder is waiting for you, and rings once to say so.
+    if (!friendly) sound.play(null, 'yours');
+    const n = run.value.friendlies;
+    run.value = { ...run.value, friendlies: n + 1 };
+    const input = friendlyFight(s, n);
+    currentReplay.value = { id: 'friendly', input, title: `Team-building · vs ${input.teams[1]!.playerName}`, back: '/career' };
+  };
+
+  // With the tab hidden, a career fight carries on for the ears only if you asked for that (keep going, or the corner).
+  watch.heart.audible = () => (run.value.on || !!cornerRef.current) && !!rendererRef.current && (!rendererRef.current.sfx.muted || music.enabled);
+  useAway(!!watch.corner, (leftAt, ms) => {
+    const s = career.value;
+    if (s) setRecap(careerRecap(s, run.value.log, leftAt, ms));
+  });
 
   if (loading) return <Empty>Loading replay…</Empty>;
   if (!rep)
@@ -393,13 +502,19 @@ export function Replay({ battleId }: { battleId?: string }) {
         No replay selected. Fight someone, open a report, or run a <a href="#/sandbox">Sandbox</a> battle.
       </Empty>
     );
-  const p = playerRef.current;
+  // Between two fights the last one's player is still here for a moment: it has no say in the new one.
+  const p = playerRef.current?.input === rep.input ? playerRef.current : null;
   const total = p?.totalTicks ?? 1;
   const finished = !!p && tick >= total;
   // When the gatecrashers burst in (they're listed from then on).
   const crashTick = p?.world.events.find((e) => e.type === 'crash')?.t ?? Infinity;
   if (!finished) overShownRef.current = false;
-  const save = rep.id === 'career' ? career.value : null;
+  const friendly = rep.id === 'friendly';
+  const save = rep.id === 'career' || friendly ? career.value : null;
+  const keepOn = !!save && run.value.on;
+  // What the ladder is waiting for, once this fight isn't it.
+  const waiting = keepOn && friendly ? waitingFor(save, run.value.log) : null;
+  const upNext = save ? stageInfo(bundle, save.stage) : null;
   const seek = (t: number) => {
     const player = playerRef.current;
     if (!player) return;
@@ -423,9 +538,41 @@ export function Replay({ battleId }: { battleId?: string }) {
     r.sfx.setMuted(!r.sfx.muted);
     setMuted(r.sfx.muted);
   };
+  // The corner has room for one sound button: it does the fight and the music.
+  const allMuted = muted && !music.enabled;
+  const toggleAll = () => {
+    rendererRef.current?.sfx.setMuted(!allMuted);
+    setMuted(!allMuted);
+    music.setEnabled(allMuted);
+  };
+  const standing = (team: number) => p?.world.entities.filter((e) => e.kind === 'char' && e.summonOf < 0 && !e.removed && e.team === team && e.state === 'active').length ?? 0;
+  const result = report?.winnerName ? `🏆 ${report.winnerName} wins` : report ? '🤝 Draw' : 'Fight over';
+  const ask =
+    waiting && save && upNext ? (
+      <>
+        <p>
+          <b>{waiting === 'boss' ? `💼 ${askLine(save.stage, upNext.bossName ?? 'The boss')}` : `🧱 ${upNext.company} beat you ${losingStreak(save.stage, run.value.log)} times running`}</b>
+          <small>Busy? The team does team-building till you're ready. Nothing counts.</small>
+        </p>
+        <button class="go" onClick={() => queueNextFight(save)}>
+          {waiting === 'boss' ? 'Take the meeting' : 'Try again'}
+        </button>
+      </>
+    ) : null;
 
   return (
     <section class="replay">
+      {recap && <Recap info={recap} onClose={() => setRecap(null)} />}
+      <CornerView
+        watch={watch}
+        tag={finished ? 'Final' : friendly ? 'Friendly' : upNext?.boss ? 'Boss' : 'Live'}
+        head={rep.title}
+        line={finished ? `${result}${nextIn !== null ? ` · next in ${nextIn}` : ''}` : rep.input.teams.map((t, i) => `${t.playerName}: ${p ? standing(i) : t.characters.length} up`).join(' · ')}
+        muted={allMuted}
+        onSound={toggleAll}
+      >
+        {ask}
+      </CornerView>
       <div class="replay-head">
         <button class="ghost small" onClick={() => navigate(rep.back)} aria-label="Back">
           ←
@@ -437,7 +584,7 @@ export function Replay({ battleId }: { battleId?: string }) {
       </div>
       <div class="replay-body">
         <div class="stage-wrap">
-          <div class="stage" ref={host} />
+          <StageSlot watch={watch} />
           <div class="controls">
             <button
               aria-label={paused ? 'Play' : 'Pause'}
@@ -494,6 +641,17 @@ export function Replay({ battleId }: { battleId?: string }) {
             >
               🎬 {replaysOn ? 'On' : 'Off'}
             </button>
+            <CornerButton watch={watch} look="" />
+            {canKeepGoing(save) && (
+              <button
+                class={`replay-toggle ${keepOn ? 'on' : ''}`}
+                aria-pressed={keepOn}
+                title="Fight after fight by itself. It waits for you before a boss; in a hidden tab it needs the sound on."
+                onClick={() => setKeepGoing(!keepOn)}
+              >
+                🔁 Keep going
+              </button>
+            )}
             {inReplay && (
               <button
                 class="on"
@@ -506,6 +664,7 @@ export function Replay({ battleId }: { battleId?: string }) {
               </button>
             )}
           </div>
+          {ask && <div class="corner-ask page-ask">{ask}</div>}
           {finished && save && (
             <div
               class="fight-over"
@@ -517,11 +676,26 @@ export function Replay({ battleId }: { battleId?: string }) {
                 }
               }}
             >
-              <b class="fight-over-title">{report?.winnerName ? `🏆 ${report.winnerName} wins` : report ? '🤝 Draw' : 'Fight over'}</b>
+              <b class="fight-over-title">
+                {result}
+                {friendly && <small class="muted"> · a friendly, so nothing counts</small>}
+                {nextIn !== null && <small class="muted"> · next fight in {nextIn}</small>}
+              </b>
               <div class="fight-over-actions">
-                <button class="li-btn primary big" onClick={() => navigate('/career/results')}>
-                  📋 Collect results
-                </button>
+                {nextIn !== null && (
+                  <button class="li-btn" onClick={() => setKeepGoing(false)}>
+                    ✋ Wait
+                  </button>
+                )}
+                {friendly ? (
+                  <button class="li-btn" onClick={() => navigate('/career')}>
+                    🏠 Home
+                  </button>
+                ) : (
+                  <button class="li-btn primary big" onClick={() => navigate('/career/results')}>
+                    📋 Collect results
+                  </button>
+                )}
                 <button class="li-btn" onClick={() => startNextFight(save)} title="Collect the results and go straight into the next fight">
                   🥊 Next fight
                 </button>

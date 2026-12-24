@@ -63,6 +63,12 @@ export function App() {
     if (page !== 'replay' && page !== 'lab') music.play('menu');
   }, [page]);
   const [musicOn, setMusicOn] = useState(music.enabled);
+  useEffect(() => {
+    music.onEnabled = setMusicOn;
+    return () => {
+      music.onEnabled = null;
+    };
+  }, []);
   const musicBtn = (
     <button
       class="music-btn"
@@ -70,7 +76,6 @@ export function App() {
       aria-label={musicOn ? 'Music off' : 'Music on'}
       onClick={() => {
         music.setEnabled(!music.enabled);
-        setMusicOn(music.enabled);
       }}
     >
       {musicOn ? '🎵' : '🔇'}

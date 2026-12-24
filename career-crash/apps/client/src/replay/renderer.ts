@@ -307,6 +307,8 @@ export class BattleRenderer {
   private arena!: ArenaDef;
   private ready = false;
   private observer: ResizeObserver | null = null;
+  /** The stage's box, when the page draws the frames itself. */
+  private host: HTMLElement | null = null;
   private now = 0;
   private obstacles: PlacedObstacle[] = [];
   /** One view per arena wall (index-aligned with the sim): toppling, wobble and damage looks. */
@@ -364,6 +366,8 @@ export class BattleRenderer {
   private shake = 0;
   private cam = { x: 0, y: 0, z: 1 };
   private compact = false;
+  /** On a tiny stage (the corner window, 13 §6) at most two people talk at once, whatever has just hit them. */
+  calm = false;
   /** Set by destroy(), so a mount still loading gives up instead of attaching a dead canvas. */
   private destroyed = false;
   private refId = -1;
@@ -420,6 +424,22 @@ export class BattleRenderer {
     el.addEventListener('pointerdown', () => this.sfx.unlock());
     this.sfx.unlock();
     this.ready = true;
+    if (this.host) this.app.ticker.stop();
+  }
+
+  /** From now on the page draws each frame with `paint`: the stage may be in another window, with its own frames (13 §6). */
+  drivenBy(host: HTMLElement): void {
+    this.host = host;
+    if (this.ready) this.app.ticker.stop();
+  }
+
+  /** Draw what the last `render` set up. The box is measured here, as size observers miss a stage in another window. */
+  paint(): void {
+    if (!this.ready || !this.host) return;
+    const { clientWidth: w, clientHeight: h } = this.host;
+    if (!w || !h) return;
+    if (Math.abs(w - this.app.screen.width) > 1 || Math.abs(h - this.app.screen.height) > 1) this.app.resize();
+    this.app.render();
   }
 
   /**
@@ -1327,7 +1347,7 @@ export class BattleRenderer {
     if (!force && this.now - s.lastBubbleAt < 1400) return;
     let open = 0;
     for (const o of this.chars.values()) if (o.bubble && o !== s) open++;
-    if (open >= (this.compact ? 2 : 4) && !force) return;
+    if (open >= (this.compact ? 2 : 4) && (!force || this.calm)) return;
     // A persona's own version of this bark (09: each country's), most of the time.
     const ctx = kind.startsWith('jobhurt_') ? 'bark_hurt' : kind.startsWith('job_') ? 'bark_attack' : kind;
     const own = s.persona ? bundle.live[`${s.persona}:${ctx}`] : undefined;
@@ -1341,6 +1361,7 @@ export class BattleRenderer {
   private clash(a: CharSprite | undefined, b: CharSprite | undefined, chance: number, force = false): boolean {
     if (!a?.persona || !b?.persona || a.team === b.team || Math.random() > chance) return false;
     if (!force && this.now - a.lastBubbleAt < 1400) return false;
+    if (this.calm && [...this.chars.values()].filter((o) => o.bubble && o !== a).length >= 2) return false;
     const list = bundle.live[`${a.persona}>${b.persona}`];
     if (!list?.length) return false;
     this.say(a, rand(list), 1800);

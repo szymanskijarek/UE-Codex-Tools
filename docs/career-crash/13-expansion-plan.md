@@ -1,6 +1,6 @@
-# 13 — Business as Usual: the always-on expansion (plan v0.2)
+# 13 — Business as Usual: the always-on expansion (plan v0.3)
 
-Status: **approved by the owner on 24 Dec 2026; phase 0 is built (§13).** Assesses Career Crash, Crypto
+Status: **approved by the owner on 24 Dec 2026; phases 0 and 1 are built (§13, §14).** Assesses Career Crash, Crypto
 Bros, Diplomatic Incident and Broken News as things to leave running in the
 background, and plans the expansion. The title is a working title.
 
@@ -199,7 +199,7 @@ Sizes compare with work already done here.
 | # | Phase | What ships | Size | Done when |
 |---|---|---|---|---|
 | **0** ✓ | **Put right** | First-like bug; feed cut and ranked; choke-hold cooldown; grudges and friendships shown on the staff screens; `pnpm balance --watch` reporting §2's numbers on every run | Small | No line more than 6 times an hour; one like never lowers a score |
-| **1** | **Leave it on** | Corner window and small layout, captions, three cues, sound only, "while you were working", for both floors and career fights; "keep going" in career mode, stopping before bosses | About the Broken News block-out | 30 minutes untouched with no dead end |
+| **1** ✓ | **Leave it on** | Corner window and small layout, captions, three cues, sound only, "while you were working", for both floors and career fights; "keep going" in career mode, stopping before bosses | About the Broken News block-out | 30 minutes untouched with no dead end |
 | **2** | **The day** | Your office on the 25 + 5 clock, 12 memos, standing orders, favours, the Big Meeting | About career story phase 1, plus sim work | Same seed, different answers: a visibly different Big Meeting every time |
 | **3** | **People** | Friendships, rivals, leavers who return, the BSN bulletin, seasons and the Annual Review, 48 memos | About career story phases 2 and 3 | A viewer can name someone on their staff and what they want |
 | **4** | **Channels** | The Job Fair, house-rule votes, one channel row, weekly tables, visitors between shows | About Diplomatic Incident phases 1 and 2 | One like or vote seen on screen within 5 minutes |
@@ -278,3 +278,23 @@ Now is 3 hours of each floor with the page's own lines counted in. Before is §2
 
 The Summit's balance didn't move (`--incident`, 24 hours): the most-liked country
 wins 38% of hours, before and after.
+
+## 14. As built (phase 1)
+
+Works in both floors and in career fights. Code: `apps/client/src/watch/`.
+
+| Piece | State |
+|---|---|
+| Corner window | 📌 in each show's controls. Document Picture-in-Picture where there is one (Chrome, Edge, Firefox 151+), a small ordinary window in Safari, full screen on phones (`corner.ts`). The same stage moves over, mid-fight, and back when the window closes. Its layout: stage, where we are, one caption, and at most one thing to decide. At most two speech bubbles at a time, about 30 frames a second. |
+| Captions | `CaptionDesk` (commentary package). A line stays 5 s at least and 8 s at most; bigger news may cut in after 2 s. With nothing to say, the strip shows who's winning. |
+| Three cues | Something for you (doorbell), the big one is starting (fanfare), somebody big went down (three steps and a thud). In the background only these ring, each at most every 20–25 s and never two within 5 s; the fight itself drops to about a third of its volume (`cues.ts`). |
+| Sound only | With the tab hidden a show carries on ten times a second for as long as its sound is on, on timers browsers don't slow (`heart.ts`, `metronome.ts`). Hidden and silent, it rests; the floors catch up when you look. |
+| While you were working | After ten minutes away (tab hidden, or in the corner): three lines and one replay, the moment most people went down at once (`Recap.tsx`, `moment.ts`). The floors tell this hour, career mode this run. |
+| Keep going | 🔁 in career fights: results collected, 9 s to take them in, next fight. Off until pressed, and off again when the page closes. The ladder waits for you before a boss and after three losses in a row on a stage. |
+| Friendlies | New, not in the plan: while the ladder waits, the team plays "team-building" fights that save nothing, so there's always something on. One question stays in the corner till you answer it. |
+
+Put right on the way: action replays stopped after "Next fight" until the new fight
+passed the point the old one had reached; the speed button could say 2× over a 1×
+fight; muting a floor didn't mute its bells and stings; both floors worked out every
+earlier candle of the hour again at each new one; reloading in the middle of a career
+fight showed "No replay selected".

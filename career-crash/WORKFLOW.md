@@ -27,13 +27,13 @@ a Claude Code session. Exact commands for every build step are in
 | Branch | Role |
 |---|---|
 | `prod` | What's live. Every push deploys careercrash.org, usually in 2–3 minutes (and the API, when worker code changed). |
-| `dev` | Integration. Finished work lands here. Pushes get a private preview build on Cloudflare. |
+| `dev` | Integration. Finished work lands here. Pushes should get a private preview build on Cloudflare (not working yet: `PIPELINES.md` §6.4). |
 | feature branches | One per piece of work (Claude sessions create `claude/…` or `ccr-…` branches). Merge into `dev`. |
 | `main` | The repo's original Unreal/Codex tooling only. It does **not** contain the game. Don't deploy from it. |
 
 **Release flow:**
 1. Do the work on a feature branch, running `pnpm check` (see *Everyday loop*).
-2. Merge into `dev` and let CI go green. Optionally check the Cloudflare preview build.
+2. Merge into `dev` and let CI go green.
 3. Fast-forward `prod` to `dev`, either by a PR from `dev` to `prod` on GitHub or with
    `git push origin dev:prod`.
 4. Confirm the live site serves the new build (see *Checking a release*).
@@ -267,7 +267,7 @@ One-time settings that live in dashboards, not in the repo.
       and `www.careercrash.org` both listed as **Custom domain**; delete any *Route* entry for www.
 - www → careercrash.org is done by the site Worker (`apps/client/src/site-worker.ts`), so no Redirect Rule is needed.
 - [ ] Workers & Pages → `career-crash` → Settings → Build: production branch `prod`;
-      non-production builds on (these make the `dev` previews).
+      non-production builds on (these make the `dev` previews, once they work: `PIPELINES.md` §6.4).
 - [ ] Rate limiting rule for the vote service (`PIPELINES.md` §7.3 step 3); after the API launch, extend it (§7.1 step 6).
 
 **GitHub** (repo → Settings):

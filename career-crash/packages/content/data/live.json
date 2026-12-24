@@ -5840,6 +5840,92 @@
    "This is not just any defeat. 🧺 This is a slow-motion, hand-crafted defeat. Recover with {item}, 💵 {price}.",
    "That was not just any loss, {first}. 🧺 {item} (💵 {price}): the N&S way back to the top.",
    "Dine In for Two: {item} and a quiet word with yourself, 💵 {price}. 🧺"
+  ],
+  "away_market_leader": [
+   "{sym} leads the hour on {pts} points. {last} is last and blames the exchange.",
+   "{sym} is on top with {pts} points. {last} says it's a long-term position.",
+   "It's {sym}'s hour so far: {pts} points. {last} has muted the group chat."
+  ],
+  "away_market_candles": [
+   "{sym} won {n} of the {m} candles you missed.",
+   "{sym} took {n} candles out of {m} while you did actual work.",
+   "{n} of the last {m} candles went to {sym}. You'll hear about it."
+  ],
+  "away_market_follow": [
+   "Your {sym} is #{rank} on {pts} points. It didn't notice you'd gone.",
+   "{sym} is #{rank} now, on {pts} points. It says it did this for you.",
+   "{sym} is holding #{rank} with {pts} points and very little sleep."
+  ],
+  "away_market_rekt": [
+   "{sym} was liquidated {n} times. Conviction remains high.",
+   "{sym} got margin called {n} times and took none of the calls.",
+   "{n} liquidations for {sym}. It has started a podcast about it."
+  ],
+  "away_incident_leader": [
+   "{country} leads the hour on {pts} influence. {last} is taking the minutes.",
+   "{country} has the room: {pts} influence. {last} has the biscuits.",
+   "It's {country}'s hour so far, on {pts} influence. {last} wishes that noted."
+  ],
+  "away_incident_sessions": [
+   "{country} won {n} of the {m} sessions you missed.",
+   "{n} sessions out of {m} went to {country}. The gavel needs replacing.",
+   "{country} took {n} of {m} sessions while you did actual work."
+  ],
+  "away_incident_follow": [
+   "{country} is #{rank} this hour on {pts} influence. They'd like more likes.",
+   "{country} is #{rank}, on {pts} influence and one borrowed chair.",
+   "{country} sits at #{rank} with {pts} influence. They asked where you were."
+  ],
+  "away_incident_kos": [
+   "{country} floored {n} delegates and called it dialogue.",
+   "{n} knockouts for {country}. All of them off the record.",
+   "{country} sent {n} delegates home early."
+  ],
+  "away_career_score": [
+   "{n} fights without you: {w} won, {l} lost. Nobody told the client.",
+   "{w} won and {l} lost out of {n}. The team says you were barely missed.",
+   "{n} fights, {w} won, {l} lost. You've been credited as a manager."
+  ],
+  "away_career_climb": [
+   "You're at stage {stage} now, with {cash} in the bank.",
+   "Stage {stage}, and {cash} in the bank. Someone's already asked about a raise.",
+   "The team got itself to stage {stage}. The kitty stands at {cash}."
+  ],
+  "away_career_grudge": [
+   "{by} floored {name} {n} times. It's on file.",
+   "{name} went down to {by} {n} times and would like a rematch, a chair and a witness.",
+   "{by} and {name} met {n} times. HR has opened a folder."
+  ],
+  "away_career_boss": [
+   "{boss} is in reception, on page nine of a magazine from 2009.",
+   "{boss} has been waiting to see you. They've started tidying your desk.",
+   "{boss} arrived for your final interview and has found the biscuits."
+  ],
+  "away_career_stuck": [
+   "{company} beat you {n} times running. Spend some points or bring help.",
+   "{n} losses in a row to {company}. The team would like a word, or a weapon.",
+   "{company} has your number: {n} in a row. A new skill might change it."
+  ],
+  "away_career_friendly": [
+   "{n} team-building exercises. Nobody feels built.",
+   "The team did {n} trust exercises. Trust is down.",
+   "{n} away days in one sitting. The sandwiches didn't survive."
+  ],
+  "friendly_open": [
+   "Team-building! Nothing counts. Everyone's keeping score anyway.",
+   "A friendly. HR defines friendly as 'no paperwork'.",
+   "Trust exercise: everybody falls. Somebody catches a chair.",
+   "Away day! Lunch is provided. So are the forklifts.",
+   "A practice interview. Bring a real helmet.",
+   "No pay, no points, no lessons learned.",
+   "Team bonding, by force.",
+   "This one's for morale. Whose isn't clear."
+  ],
+  "boss_waiting": [
+   "{boss} will see you now.",
+   "{boss} is in reception.",
+   "{boss} has a window right now. And a door, and a wall.",
+   "{boss} is ready for your final interview."
   ]
  }
 }

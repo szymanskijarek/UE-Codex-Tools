@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { FeedDesk, LiveCommentator } from '@cc/commentary';
+import { FeedDesk, LiveCommentator, type Importance } from '@cc/commentary';
 import { bundle } from '@cc/content';
 import {
   addStandings,
@@ -19,6 +19,12 @@ import { ReplayPlayer } from '../replay/player';
 import { BattleRenderer } from '../replay/renderer';
 import { music } from '../replay/music';
 import { keepAwake } from '../wake-lock';
+import { BACKGROUND_LEVEL, ShowSound } from '../watch/cues';
+import { beatMs } from '../watch/heart';
+import { liveLine } from '../watch/lines';
+import { bestMoment, type Moment } from '../watch/moment';
+import { Recap, type RecapInfo } from '../watch/Recap';
+import { CornerButton, CornerView, StageSlot, useAway, useWatch } from '../watch/Watch';
 import { Portrait } from '../ui/components';
 import frameUrl from './ticker-frame.webp';
 import logoUrl from './logo.webp';
@@ -50,6 +56,13 @@ interface FeedLine {
   kind: string;
 }
 
+interface Past {
+  hour: string;
+  rows: Map<number, Standing[]>;
+  best: Map<number, Moment | null>;
+}
+const NO_PAST: Past = { hour: '', rows: new Map(), best: new Map() };
+
 interface Liquidation {
   sym: string;
   name: string;
@@ -76,11 +89,16 @@ function Spark({ points, up }: { points?: number[]; up: boolean }) {
 }
 
 export function Floor() {
-  const host = useRef<HTMLDivElement>(null);
+  const watch = useWatch({ title: 'Crypto Bros', theme: 'corner-crypto', stageClass: 'stage cb-stage' });
+  const cornerRef = useRef(watch.corner);
+  cornerRef.current = watch.corner;
+  /** Stings in front of you, the three cues in the background (13 §6). */
+  const sound = useMemo(() => new ShowSound(), []);
   const [clock, setClock] = useState<FloorClock>(() => floorClock(DEF, now()));
   const [feed, setFeed] = useState<LoadedFeed | null>(null);
   const [lines, setLines] = useState<FeedLine[]>([]);
-  const [past, setPast] = useState<Map<number, Standing[]>>(new Map());
+  /** The hour's finished candles: standings, and the moment worth seeing again. */
+  const [past, setPast] = useState<Past>(NO_PAST);
   const [liq, setLiq] = useState<Liquidation | null>(null);
   const [muted, setMuted] = useState(true);
   const [follow, setFollow] = useState<string | null>(null);
@@ -98,12 +116,15 @@ export function Floor() {
   /** What gets said, and how often (13 §2): one desk for as long as the page is open. */
   const desk = useMemo(() => new FeedDesk(), []);
 
-  const push = (text: string, kind: string) => setLines((l) => [{ key: keyRef.current++, text, kind }, ...l].slice(0, FEED_MAX));
+  const push = (text: string, kind: string, importance: Importance) => {
+    watch.captions.offer(text, importance, performance.now());
+    setLines((l) => [{ key: keyRef.current++, text, kind }, ...l].slice(0, FEED_MAX));
+  };
   /** A line of the page's own. Unless it `must` go out, the desk may have no room for it. */
   const say = (pool: string, vars: Record<string, string | number>, kind: string, must = true) => {
     const list = bundle.live[pool] ?? [];
     const line = desk.say(list, Math.floor(Math.random() * list.length), deskNow(), 2, must);
-    if (line) push(line.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? '')), kind);
+    if (line) push(line.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? '')), kind, must ? 3 : 2);
   };
 
   // The hour's snapshot; fetched again when the hour turns.
@@ -123,15 +144,15 @@ export function Floor() {
 
   // The wall clock, a few times a second (the floor itself runs per frame).
   useEffect(() => {
-    const id = setInterval(() => {
+    const stop = watch.heart.every(250, () => {
       setClock((c) => {
         const n = floorClock(DEF, now());
         return n.candle !== c.candle || n.hour !== c.hour || n.breaker !== c.breaker || n.opening !== c.opening || n.closing !== c.closing || Math.floor(n.tick / 20) !== Math.floor(c.tick / 20) ? n : c;
       });
-    }, 250);
+    });
     keepAwake(true);
     return () => {
-      clearInterval(id);
+      stop();
       keepAwake(false);
     };
   }, []);
@@ -141,16 +162,24 @@ export function Floor() {
   const symbols = useMemo(() => scored.map((c) => c.symbol.toUpperCase()), [scored]);
   const mood = snapshot ? marketMood(DEF, snapshot.coins) : 0;
 
-  // Earlier candles of this hour, worked out in the background.
+  // Earlier candles of this hour, worked out in the background: only those that didn't play out on this page.
+  const pastRef = useRef(past);
+  pastRef.current = past;
+  const file = (hour: string, c: number, rows: Standing[], best: Moment | null) =>
+    setPast((p) => {
+      const old = p.hour === hour ? p : NO_PAST;
+      return { hour, rows: new Map(old.rows).set(c, rows), best: new Map(old.best).set(c, best) };
+    });
   useEffect(() => {
-    setPast(new Map());
-    if (!snapshot || clock.candle === 0) return;
-    return tallyPastCandles(DEF, snapshot, clock.candle, (c, rows) => setPast((m) => new Map(m).set(c, rows)));
+    if (!snapshot) return;
+    const known = pastRef.current.hour === clock.hour ? pastRef.current.rows : NO_PAST.rows;
+    const todo = Array.from({ length: clock.candle }, (_, c) => c).filter((c) => !known.has(c));
+    if (todo.length) return tallyPastCandles(DEF, snapshot, todo, (c, rows, best) => file(clock.hour, c, rows, best));
   }, [snapshot, clock.candle]);
 
   // The current candle: catch up to the wall clock, then play along with it.
   useEffect(() => {
-    if (!snapshot || !host.current) return;
+    if (!snapshot || !watch.stage.isConnected) return;
     const input = candleInput(bundle, DEF, snapshot, clock.candle);
     const t0 = performance.now();
     const player = new ReplayPlayer(input, { probe: false });
@@ -169,26 +198,30 @@ export function Floor() {
     renderer.sfx.setMuted(mutedRef.current);
     const symOf = (entityId: number) => input.teams[player.world.byId.get(entityId)?.team ?? -1]?.playerId ?? '';
     const nameOf = (entityId: number) => player.world.byId.get(entityId)?.name ?? 'someone';
+    sound.background = !!cornerRef.current || document.hidden;
     if (startAt < 40) {
       if (clock.candle === 0) {
         const byChange = [...scored].sort((a, b) => b.changeBp - a.changeBp);
         say('market_opening', { up: byChange[0]?.symbol.toUpperCase() ?? '', down: byChange[byChange.length - 1]?.symbol.toUpperCase() ?? '' }, 'open');
-        music.sting('start');
+        sound.play('start', 'big');
       } else say('market_open', { v: clock.candle + 1, sym: symbols[0] ?? '' }, 'open');
     }
-    let raf = 0;
+    renderer.drivenBy(watch.stage);
+    let stopBeat = () => {};
     let last = performance.now();
     let alive = true;
     let liqUntil = 0;
     let breakerSaid = player.done;
     let lastUi = 0;
     let followed: string | null = null;
-    void renderer.mount(host.current).then(() => {
+    void renderer.mount(watch.stage).then(() => {
       if (!alive) return;
-      const loop = (t: number) => {
-        if (!alive) return;
-        const dt = Math.min(100, t - last);
+      const loop = (t: number, shown: boolean) => {
+        const dt = beatMs(t, last, shown);
         last = t;
+        sound.background = !!cornerRef.current || !shown;
+        renderer.sfx.setLevel(sound.background ? BACKGROUND_LEVEL : 1);
+        renderer.calm = !!cornerRef.current;
         const c = floorClock(DEF, now());
         const target = Math.min(c.tick, input.endless!.ticks);
         const behind = target - player.tick;
@@ -199,11 +232,15 @@ export function Floor() {
         player.advance(dt * flow);
         const events: BattleEvent[] = player.drainEvents();
         renderer.render(player, flow ? dt : dt * 0.1, events);
+        if (shown) renderer.paint();
         if (events.length) {
-          for (const l of commentator.consume(events, player.world.events)) push(l.text, l.kind);
+          for (const l of commentator.consume(events, player.world.events)) push(l.text, l.kind, l.importance);
           for (const e of events) {
-            if (e.type === 'relist') say('market_relist', { sym: symOf(e.a), name: nameOf(e.a), v: e.v + 1 }, 'relist', symOf(e.a) === followRef.current);
-            else if (e.type === 'liquidated') {
+            if (e.type === 'relist') {
+              const mine = symOf(e.a) === followRef.current;
+              say('market_relist', { sym: symOf(e.a), name: nameOf(e.a), v: e.v + 1 }, 'relist', mine);
+              if (mine) sound.play(null, 'yours');
+            } else if (e.type === 'liquidated') {
               const sym = symOf(e.b);
               const by = e.a >= 0 && player.world.byId.get(e.a)?.kind === 'char' ? `${nameOf(e.a)} (${symOf(e.a)})` : 'the market';
               say('market_liquidated', { sym, name: nameOf(e.b), by }, 'liquidated');
@@ -211,7 +248,7 @@ export function Floor() {
               setLiq({ sym, name: nameOf(e.b), by, until: Date.now() + LIQUIDATION_MS });
               renderer.hitStop(450, 0.9);
               renderer.setReplay([e.b, ...(e.a >= 0 ? [e.a] : [])], '💥 LIQUIDATED', `${sym} · MARGIN CALL`, 0.6);
-              music.sting('ko');
+              sound.play('ko', 'down');
             }
           }
         }
@@ -223,15 +260,17 @@ export function Floor() {
         }
         if (player.done && !breakerSaid) {
           breakerSaid = true;
-          const rows = tallyCandle(DEF, symbols, player.world.events, fightersOf(player.world, symbols.length)).sort((a, b) => b.points - a.points);
+          const fighters = fightersOf(player.world, symbols.length);
+          const rows = tallyCandle(DEF, symbols, player.world.events, fighters).sort((a, b) => b.points - a.points);
+          file(clock.hour, clock.candle, rows, bestMoment(player.world.events, (id) => fighters.some((f) => f.id === id)));
           if (clock.candle === clock.candles - 1) {
             // The Closing Bell: the hour's table is the earlier candles plus this one.
             const hourRows = closingRef.current();
             say('market_closing', { sym: hourRows[0]?.symbol ?? '', loser: hourRows[hourRows.length - 1]?.symbol ?? '' }, 'breaker');
-            music.sting('win');
+            sound.play('win', 'big');
           } else {
             say('market_breaker', { sym: rows[0]?.symbol ?? '' }, 'breaker');
-            music.sting('crash');
+            sound.play('crash', null);
           }
         }
         // Follow one contender with the camera (tap in the ticker).
@@ -246,13 +285,12 @@ export function Floor() {
           lastUi = t;
           setFrame((n) => n + 1);
         }
-        raf = requestAnimationFrame(loop);
       };
-      raf = requestAnimationFrame(loop);
+      stopBeat = watch.heart.add(loop);
     });
     return () => {
       alive = false;
-      cancelAnimationFrame(raf);
+      stopBeat();
       renderer.destroy();
       rendererRef.current = null;
       playerRef.current = null;
@@ -261,12 +299,13 @@ export function Floor() {
 
   const player = playerRef.current;
   const live = player ? tallyCandle(DEF, symbols, player.world.events, fightersOf(player.world, symbols.length)) : emptyStandings(symbols);
+  const pastRows = past.hour === clock.hour ? past.rows : NO_PAST.rows;
   let hour = emptyStandings(symbols);
   for (let c = 0; c < clock.candle; c++) {
-    const rows = past.get(c);
+    const rows = pastRows.get(c);
     if (rows) hour = addStandings(DEF, hour, rows);
   }
-  const counting = clock.candle > 0 && past.size < clock.candle;
+  const counting = Array.from({ length: clock.candle }, (_, c) => c).some((c) => !pastRows.has(c));
   const table = hour.map((h) => {
     const l = live.find((r) => r.symbol === h.symbol)!;
     return { ...h, points: h.points + l.points, kos: h.kos + l.kos, liquidations: h.liquidations + l.liquidations };
@@ -275,7 +314,7 @@ export function Floor() {
   closingRef.current = () => table;
   const mktRank = new Map([...scored].sort((a, b) => b.score - a.score).map((c, i) => [c.symbol.toUpperCase(), i + 1]));
   const winnerOf = (c: number) => {
-    const rows = past.get(c);
+    const rows = pastRows.get(c);
     if (!rows) return null;
     return [...rows].sort((a, b) => b.points - a.points)[0]?.symbol ?? null;
   };
@@ -290,6 +329,34 @@ export function Floor() {
   };
   const hourLabel = `${clock.hour.slice(11, 13)}:00–${String((Number(clock.hour.slice(11, 13)) + 1) % 24).padStart(2, '0')}:00\u00a0UTC`;
 
+  // "While you were working" (13 §6): told once the hour's earlier candles are counted.
+  const [backFrom, setBackFrom] = useState<{ since: number; ms: number } | null>(null);
+  const [recap, setRecap] = useState<RecapInfo | null>(null);
+  useAway(!!watch.corner, (leftAt, ms) => setBackFrom({ since: leftAt + CLOCK_OFFSET, ms }));
+  useEffect(() => {
+    if (!backFrom || counting || !snapshot || !table.length || clock.candle === 0) return;
+    setBackFrom(null);
+    // The candles missed, as far as this hour goes.
+    const start = Date.parse(`${clock.hour}:00:00Z`);
+    const missed = [...pastRows.keys()].filter((c) => c < clock.candle && start + (c + 1) * (3_600_000 / clock.candles) > backFrom.since);
+    const lines = [liveLine('away_market_leader', { sym: table[0]!.symbol, pts: table[0]!.points, last: table[table.length - 1]!.symbol })];
+    if (follow) {
+      const rank = table.findIndex((r) => r.symbol === follow);
+      lines.push(liveLine('away_market_follow', { sym: follow, rank: rank + 1, pts: table[rank]?.points ?? 0 }));
+    }
+    const wins = new Map<string, number>();
+    for (const c of missed) wins.set(winnerOf(c) ?? '', (wins.get(winnerOf(c) ?? '') ?? 0) + 1);
+    const [best] = [...wins].sort((a, b) => b[1] - a[1]);
+    if (best && best[1] > 1) lines.push(liveLine('away_market_candles', { sym: best[0], n: best[1], m: missed.length }));
+    const rekt = [...table].sort((a, b) => b.liquidations - a.liquidations)[0]!;
+    if (rekt.liquidations > 1) lines.push(liveLine('away_market_rekt', { sym: rekt.symbol, n: rekt.liquidations }));
+    const pick = missed.filter((c) => past.best.get(c)).sort((a, b) => past.best.get(b)!.kos - past.best.get(a)!.kos)[0];
+    setRecap({ ms: backFrom.ms, lines: lines.slice(0, 3), ...(pick !== undefined ? { replay: { input: candleInput(bundle, DEF, snapshot, pick), moment: past.best.get(pick)! } } : {}) });
+  });
+
+  watch.heart.audible = () => !mutedRef.current;
+  sound.muted = muted;
+  const secs = `${Math.floor(secsLeft / 60)}:${String(secsLeft % 60).padStart(2, '0')}`;
   const toggleSound = () => {
     const m = !muted;
     setMuted(m);
@@ -312,7 +379,7 @@ export function Floor() {
           <b>{hourLabel}</b>
           <small>
             {rewinding && <span class="cb-rewind-tag">⏪ Rewind · </span>}
-            Candle {clock.candle + 1}/{clock.candles} · {clock.closing ? 'closing bell' : clock.breaker ? 'trading halted' : `${Math.floor(secsLeft / 60)}:${String(secsLeft % 60).padStart(2, '0')} left`}
+            Candle {clock.candle + 1}/{clock.candles} · {clock.closing ? 'closing bell' : clock.breaker ? 'trading halted' : `${secs} left`}
             <span class="cb-mood"> · market {pct(mood)}</span>
           </small>
         </div>
@@ -329,10 +396,25 @@ export function Floor() {
               ))}
           </select>
         )}
+        <CornerButton watch={watch} />
         <button class="ghost small" onClick={toggleSound} aria-label={muted ? 'Sound on' : 'Sound off'}>
           {muted ? '🔇' : '🔊'}
         </button>
       </header>
+      <CornerView
+        watch={watch}
+        tag={clock.closing || clock.opening ? 'Bell' : clock.breaker ? 'Halted' : clock.candle === clock.candles - 1 ? 'Last candle' : 'Live'}
+        head={`Candle ${clock.candle + 1}/${clock.candles} · ${clock.closing ? 'closing bell' : clock.breaker ? 'halted' : secs}`}
+        line={table.slice(0, 3).map((r, i) => (
+          <>
+            {i > 0 && ' · '}
+            {i + 1}. <b style={{ color: colorOf(r.symbol) }}>{r.symbol}</b> {r.points}
+          </>
+        ))}
+        muted={muted}
+        onSound={toggleSound}
+      />
+      {recap && <Recap info={recap} onClose={() => setRecap(null)} />}
 
       <div class="cb-ticker" role="list">
         {scored.map((c) => {
@@ -365,7 +447,7 @@ export function Floor() {
 
       <div class="cb-body">
         <div class="cb-stage-wrap">
-          <div class="stage cb-stage" ref={host} />
+          <StageSlot watch={watch} />
           {clock.opening && snapshot && (
             <div class="cb-overlay opening">
               <b>🔔 OPENING BELL</b>

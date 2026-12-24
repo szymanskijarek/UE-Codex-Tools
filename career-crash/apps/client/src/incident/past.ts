@@ -1,6 +1,8 @@
 import { bundle } from '@cc/content';
 import { sessionInput, tallySession, type Influence } from '@cc/game-rules';
 import { createBattle } from '@cc/sim';
+import { bestMoment, type Moment } from '../watch/moment';
+import { soon } from '../watch/metronome';
 import { DEF } from './countries';
 import { fallbackTally, frozenTally } from './likes';
 
@@ -9,17 +11,18 @@ const SLICE_TICKS = 500;
 
 /**
  * The hour's finished sessions (09 §5.3), simulated headless in the
- * background, oldest first, on the likes each was frozen with. Returns a
- * cancel function.
+ * background, in the order given, on the likes each was frozen with, with the
+ * best moment of each. Returns a cancel function.
  */
-export function tallyPastSessions(hour: string, upTo: number, onSession: (session: number, rows: Influence[]) => void): () => void {
+export function tallyPastSessions(hour: string, sessions: number[], onSession: (session: number, rows: Influence[], best: Moment | null) => void): () => void {
   let cancelled = false;
-  let session = 0;
+  let at = 0;
   let battle: ReturnType<typeof createBattle> | null = null;
   let keys: string[] = [];
   let ticks = 0;
   const slice = () => {
-    if (cancelled || session >= upTo) return;
+    if (cancelled || at >= sessions.length) return;
+    const session = sessions[at]!;
     if (!battle) {
       const tally = (s: number) => frozenTally(hour, s) ?? fallbackTally(hour, s);
       const { input } = sessionInput(bundle, DEF, hour, session, tally(session), session > 0 ? tally(session - 1) : undefined);
@@ -29,13 +32,14 @@ export function tallyPastSessions(hour: string, upTo: number, onSession: (sessio
     }
     for (let i = 0; i < SLICE_TICKS && !battle.done(); i++) battle.step();
     if (battle.done()) {
-      onSession(session, tallySession(DEF, keys, battle.world.events, ticks));
+      const { events, byId } = battle.world;
+      onSession(session, tallySession(DEF, keys, events, ticks), bestMoment(events, (id) => byId.get(id)?.kind === 'char' && byId.get(id)!.summonOf < 0));
       battle = null;
-      session++;
+      at++;
     }
-    setTimeout(slice, 0);
+    soon(slice);
   };
-  setTimeout(slice, 0);
+  soon(slice);
   return () => {
     cancelled = true;
   };

@@ -340,5 +340,6 @@ export function buildReport(bundle: ContentBundle, input: BattleInput, out: Batt
   };
 }
 
-export { FeedDesk, FLOOR_PACE, type FeedPace } from './feed';
+export { FeedDesk, FLOOR_PACE, type FeedPace, type Importance } from './feed';
+export { CAPTION_PACE, CaptionDesk, type Caption, type CaptionPace } from './captions';
 export { LiveCommentator, type LiveLine } from './live';

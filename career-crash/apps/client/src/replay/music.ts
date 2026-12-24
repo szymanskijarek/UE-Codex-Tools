@@ -6,6 +6,7 @@
  * progression in a style, and a drum pattern. One song for the menus and one
  * per arena; `setTempo` speeds a song up as a match heads for its finish.
  */
+import { every } from '../watch/metronome';
 export type SongId = 'menu' | 'supermarket' | 'office' | 'station' | 'diner' | 'construction' | 'warehouse' | 'docks' | 'theatre' | 'hotel' | 'hospital' | 'museum' | 'airport' | 'trading-floor' | 'trading-floor-bear' | 'news-theme' | 'news-bed' | 'news-brawl';
 
 type BassStyle = 'octave' | 'walk' | 'chug' | 'half' | 'funk';
@@ -380,7 +381,7 @@ const hz = (n: number) => 440 * 2 ** ((n - 69) / 12);
  * Lead and bass parts as "note:sixteenths" tokens ("." rests); `drums` uses
  * the song drum letters, one per sixteenth.
  */
-export type StingId = 'start' | 'boss' | 'crash' | 'suddenDeath' | 'win' | 'lose' | 'draw' | 'ko' | 'newsIdent' | 'newsHandoff' | 'testTone';
+export type StingId = 'start' | 'boss' | 'crash' | 'suddenDeath' | 'win' | 'lose' | 'draw' | 'ko' | 'cueYours' | 'cueBig' | 'cueDown' | 'newsIdent' | 'newsHandoff' | 'testTone';
 interface Sting {
   bpm: number;
   lead: string;
@@ -407,6 +408,13 @@ const STINGS: Record<StingId, Sting> = {
   draw: { bpm: 110, lead: 'E5:4 D5:4 E5:4 D5:8', bass: 'C3:8 G2:12', duty: 1, duck: 0 },
   // Short punctuation for a knockout.
   ko: { bpm: 180, lead: 'G5:2 E5:2 C5:6', drums: 'X.......', duty: 2, duck: 0.4 },
+  // The three cues of a show left running (13 §6), told apart without looking.
+  // Something for you: a doorbell.
+  cueYours: { bpm: 120, lead: 'E5:3 C5:9', bass: '.:3 C3:9', duty: 2, duck: 0.35 },
+  // The big one is starting: a short fanfare on a drum roll.
+  cueBig: { bpm: 132, lead: 'G4:2 G4:1 G4:1 C5:4 G4:2 E5:10', bass: 'C3:4 C3:4 G2:2 C3:10', drums: 'k.kkX.....X.........', duty: 1, duck: 0.2 },
+  // Somebody big went down: three steps down and a thud.
+  cueDown: { bpm: 150, lead: 'G5:2 Eb5:2 C5:2 G4:8', bass: '.:6 C2:8', drums: '......X.......', duty: 1, duck: 0.35 },
   // Broken News (10): the BSN ident. A timpani roll, then "BAH-ba-ba BAAAAH".
   newsIdent: { bpm: 120, lead: '.:8 D5:2 D5:1 D5:1 A5:4 F#5:2 D6:14', bass: '.:8 D3:4 A2:4 D3:14', drums: 'kkkkkkkkX.......X.............', duty: 2, duck: 0 },
   // "This week on Broken News": a rising arpeggio and a hit.
@@ -428,6 +436,7 @@ export class Music {
   private waves: PeriodicWave[] = [];
   private noise: AudioBuffer | null = null;
   private timer: number | null = null;
+  private stopHidden: (() => void) | null = null;
   private song: SongId | null = null;
   private track: Track | null = null;
   private def: Song | null = null;
@@ -436,6 +445,8 @@ export class Music {
   private tempo = 1;
   private finished = false;
   enabled = readOn();
+  /** Told when music is switched on or off, so the button in the page header stays right. */
+  onEnabled: ((on: boolean) => void) | null = null;
 
   /** Create/resume the audio context (call from a user gesture). */
   unlock(): void {
@@ -499,6 +510,7 @@ export class Music {
   /** Music on or off; `persist: false` for a page with its own sound switch (Broken News). */
   setEnabled(on: boolean, persist = true): void {
     this.enabled = on;
+    this.onEnabled?.(on);
     if (persist) {
       try {
         window.localStorage.setItem(ON_KEY, on ? '1' : '0');
@@ -537,14 +549,15 @@ export class Music {
 
   /**
    * Play a short cue (see STINGS) over whatever's playing, ducking the song
-   * for its length, or on its own after the song has finished.
+   * for its length, or on its own after the song has finished. `force` plays it
+   * with the music switched off (a cue is a sound, not a song).
    */
-  sting(id: StingId, retry = true): void {
-    if (!this.enabled || !this.ctx || !this.out) return;
+  sting(id: StingId, retry = true, force = false): void {
+    if ((!this.enabled && !force) || !this.ctx || !this.out) return;
     if ((this.ctx as AudioContext).state !== 'running') {
       // Still waking up from the tap that started it (Safari resumes late): play it once it's running.
       const live = this.ctx as AudioContext;
-      if (retry && live.state === 'suspended') void live.resume().then(() => live.state === 'running' && this.sting(id, false));
+      if (retry && live.state === 'suspended') void live.resume().then(() => live.state === 'running' && this.sting(id, false, force));
       return;
     }
     const ctx = this.ctx;
@@ -577,7 +590,7 @@ export class Music {
     });
     this.out = saved;
     // Duck the song under the cue, then bring it back.
-    if (!this.finished && st.duck < 1) {
+    if (!this.finished && this.timer !== null && st.duck < 1) {
       const g = out.gain;
       const level = 0.22;
       g.cancelScheduledValues(t0);
@@ -604,17 +617,31 @@ export class Music {
     this.out.gain.linearRampToValueAtTime(0.22, t + 0.4);
     this.next = t + 0.08;
     this.timer = window.setInterval(() => this.pump(), 25);
+    this.keepPumping();
+    document.addEventListener('visibilitychange', this.keepPumping);
   }
 
   private halt(fadeMs: number): void {
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
+    document.removeEventListener('visibilitychange', this.keepPumping);
+    this.stopHidden?.();
+    this.stopHidden = null;
     if (!this.ctx || !this.out) return;
     const t = this.ctx.currentTime;
     this.out.gain.cancelScheduledValues(t);
     this.out.gain.setValueAtTime(this.out.gain.value, t);
     this.out.gain.linearRampToValueAtTime(0, t + fadeMs / 1000);
   }
+
+  /** Hidden tabs slow the timer above, so there the song is also pumped from one that isn't slowed. */
+  private keepPumping = (): void => {
+    if (document.hidden) this.stopHidden ??= every(50, () => this.pump());
+    else {
+      this.stopHidden?.();
+      this.stopHidden = null;
+    }
+  };
 
   private pump(): void {
     const ctx = this.ctx;
