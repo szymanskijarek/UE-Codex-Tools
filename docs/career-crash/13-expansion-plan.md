@@ -300,3 +300,19 @@ earlier candle of the hour again at each new one; the spotlight of an action rep
 went dark near the edge of the stage; speech bubbles open during a resize stayed on the
 stage for good; reloading in the middle of a career
 fight showed "No replay selected".
+
+The leave-it test (§9): each show for 31 minutes in real time, in the corner, page
+hidden, no clicks. Both floors started at 21:45 so they crossed the closing bell and
+the hour.
+
+| | Trading Floor | Summit Hall | Career |
+|---|---|---|---|
+| Stalls · page errors | 0 · 0 | 0 · 0 | 0 · 0 |
+| Captions shown (different ones) | 344 (318) | 346 (328) | 405 (169) |
+| Longest without a new caption | 38 s, the closing bell | 37 s, the closing ceremony | 8 s |
+| Longest silence | under 1 s | under 1 s | 9 s, between fights |
+| Memory, start → end | 47 → 42 MB | 50 → 33 MB | 23 → 33 MB |
+
+The career run is worth a look before phase 2: a new team on normal, left alone, won
+two, lost three in a row at stage 3 after 8 minutes, and played friendlies for the
+other 22. Nobody spends skill points or shops while you're away.
